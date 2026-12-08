@@ -823,8 +823,16 @@ struct StickerPickerPanel: View {
 
 struct VoiceNoteBar: View {
     @ObservedObject var recorder: VoiceNoteRecorder
+    /// Grabando mientras se mantiene presionado el micrófono: no hay botones,
+    /// se envía al soltar y se cancela deslizando a la izquierda.
+    var isHolding = false
+    var willCancel = false
+    /// Detiene la grabación para escucharla antes de enviarla.
+    var onStop: (() -> Void)? = nil
     let onSend: () -> Void
     let onCancel: () -> Void
+
+    @State private var pulse = false
 
     private var timeText: String {
         let total = Int(recorder.elapsed)
@@ -833,25 +841,98 @@ struct VoiceNoteBar: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Button(action: onCancel) {
-                Image(systemName: "trash")
-                    .font(.title3)
-                    .foregroundStyle(.red)
-                    .frame(width: 44, height: 44)
+            if !isHolding {
+                Button(action: onCancel) {
+                    Image(systemName: "trash")
+                        .font(.title3)
+                        .foregroundStyle(.red)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Descartar nota de voz")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Descartar nota de voz")
 
             Circle()
                 .fill(Color.red)
                 .frame(width: 10, height: 10)
-                .opacity(recorder.isRecording ? 1 : 0.3)
+                .opacity(pulse ? 1 : 0.25)
+                .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true), value: pulse)
+                .onAppear { pulse = true }
 
-            Text(recorder.isRecording ? "Grabando… \(timeText)" : "Nota de voz \(timeText)")
-                .font(.subheadline)
+            Text(timeText)
+                .font(.subheadline.monospacedDigit().weight(.semibold))
                 .foregroundStyle(.primary)
 
             Spacer()
+
+            if isHolding {
+                Label(
+                    willCancel ? "Suelta para cancelar" : "Desliza para cancelar",
+                    systemImage: willCancel ? "xmark" : "chevron.left"
+                )
+                .font(.subheadline.weight(willCancel ? .semibold : .regular))
+                .foregroundStyle(willCancel ? Color.red : Color.secondary)
+                .padding(.trailing, 8)
+            } else {
+                if let onStop {
+                    Button(action: onStop) {
+                        Label("Escuchar", systemImage: "stop.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 12)
+                            .frame(height: 36)
+                            .background(Color.red.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Detener y escuchar antes de enviar")
+                } else {
+                    Text("Grabando…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                Button(action: onSend) {
+                    Image(systemName: "paperplane.fill")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color(red: 0.08, green: 0.65, blue: 0.42))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Enviar nota de voz")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 64)
+        .background(ZenitBrand.surfaceElevated)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+/// Nota de voz ya grabada: se puede escuchar (con 1×/1.5×/2×) y luego
+/// enviar o descartar.
+struct VoiceNoteReviewBar: View {
+    let url: URL
+    let onSend: () -> Void
+    let onDiscard: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: onDiscard) {
+                Image(systemName: "trash")
+                    .font(.title3)
+                    .foregroundStyle(.red)
+                    .frame(width: 40, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Descartar nota de voz")
+
+            AudioMessageView(url: url, sliderWidth: 120)
+
+            Spacer(minLength: 0)
 
             Button(action: onSend) {
                 Image(systemName: "paperplane.fill")
@@ -864,8 +945,9 @@ struct VoiceNoteBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Enviar nota de voz")
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 10)
         .padding(.vertical, 10)
+        .frame(minHeight: 64)
         .background(ZenitBrand.surfaceElevated)
         .overlay(alignment: .top) { Divider() }
     }
@@ -999,6 +1081,7 @@ final class AudioNotePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
 struct AudioMessageView: View {
     let url: URL
     var tint: Color = Color(red: 0.08, green: 0.55, blue: 0.40)
+    var sliderWidth: CGFloat = 150
     @StateObject private var player = AudioNotePlayer()
 
     private func format(_ time: TimeInterval) -> String {
@@ -1050,7 +1133,7 @@ struct AudioMessageView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            .frame(width: 150)
+            .frame(width: sliderWidth)
 
             Button {
                 player.cycleRate()

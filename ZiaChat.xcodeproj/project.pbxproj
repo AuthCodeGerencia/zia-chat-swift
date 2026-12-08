@@ -395,7 +395,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ZiaChat/ZiaChat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -406,7 +406,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Zia Chat";
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_NSCameraUsageDescription = "ZiaChat uses the camera when you share video in a voice channel.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "ZiaChat uses the microphone when you join a voice channel.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Zia Chat usa el micrófono para grabar notas de voz y hablar en los canales de voz.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -441,7 +441,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ZiaChat/ZiaChat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -452,7 +452,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Zia Chat";
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_NSCameraUsageDescription = "ZiaChat uses the camera when you share video in a voice channel.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "ZiaChat uses the microphone when you join a voice channel.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Zia Chat usa el micrófono para grabar notas de voz y hablar en los canales de voz.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -484,7 +484,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ZiaShareExtension/ZiaShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ZiaShareExtension/Info.plist;
@@ -516,7 +516,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ZiaShareExtension/ZiaShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ZiaShareExtension/Info.plist;

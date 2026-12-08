@@ -4570,9 +4570,169 @@ private struct ComposerView: View {
     @State private var mediaEditorItems: [MediaEditorItem] = []
     @State private var showMediaEditor = false
 
+    // Nota de voz con el botón del micrófono: mantener = grabar y soltar para
+    // enviar (deslizar a la izquierda cancela); toque corto = grabar con las
+    // manos libres y enviar desde la barra.
+    @State private var micPressStartedAt: Date?
+    @State private var micHoldTask: Task<Void, Never>?
+    @State private var isHoldingMic = false
+    @State private var micDragOffset: CGFloat = 0
+    /// Nota de voz detenida con «Escuchar», esperando enviar o descartar.
+    @State private var voiceReview: VoiceNoteReview?
+    @State private var isPreparingVoiceReview = false
+
+    private static let micHoldDelay: Duration = .milliseconds(280)
+    private static let micCancelDistance: CGFloat = 90
+    private static let minimumVoiceNoteSeconds: TimeInterval = 0.7
+
     var canSend: Bool {
         (!state.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.attachments.isEmpty) &&
         !isLoadingPhotos
+    }
+
+    /// Sin texto ni adjuntos, el botón de enviar se vuelve micrófono.
+    private var showsMicButton: Bool {
+        isHoldingMic || voiceRecorder.isRecording || voiceReview != nil ||
+            (state.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                state.attachments.isEmpty && !isLoadingPhotos)
+    }
+
+    private var micWillCancel: Bool { micDragOffset <= -Self.micCancelDistance }
+
+    /// Grabando con manos libres, terminando de guardar o revisando.
+    private var isUsingVoiceBar: Bool {
+        (voiceRecorder.isRecording && !isHoldingMic) || isPreparingVoiceReview || voiceReview != nil
+    }
+
+    private var micButton: some View {
+        Image(systemName: "mic.fill")
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .background(isHoldingMic ? (micWillCancel ? Color.secondary : Color.red) : Color(red: 0.08, green: 0.65, blue: 0.42))
+            .clipShape(Circle())
+            .scaleEffect(isHoldingMic ? 1.35 : 1)
+            .offset(x: isHoldingMic ? micDragOffset : 0)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isHoldingMic)
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in micPressChanged(value) }
+                    .onEnded { _ in micPressEnded() }
+            )
+            .accessibilityElement()
+            .accessibilityLabel(voiceRecorder.isRecording || voiceReview != nil ? "Enviar nota de voz" : "Grabar nota de voz")
+            .accessibilityHint("Mantén presionado para grabar y suelta para enviar")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { micTapped() }
+    }
+
+    private func micPressChanged(_ value: DragGesture.Value) {
+        if micPressStartedAt == nil {
+            micPressStartedAt = Date()
+            // Un toque en mitad de una grabación con manos libres (o al
+            // revisarla) la envía.
+            guard !voiceRecorder.isRecording, voiceReview == nil else { return }
+            micHoldTask = Task { @MainActor in
+                try? await Task.sleep(for: Self.micHoldDelay)
+                guard !Task.isCancelled, micPressStartedAt != nil else { return }
+                isHoldingMic = true
+                Haptics.press()
+                isFocused.wrappedValue = false
+                activePanel = .none
+                attachmentError = nil
+                let started = await voiceRecorder.requestAndStart()
+                if !started {
+                    isHoldingMic = false
+                    attachmentError = "No se pudo acceder al micrófono. Revísalo en Ajustes."
+                } else if micPressStartedAt == nil {
+                    // Soltó mientras se pedía el permiso: no grabar nada.
+                    voiceRecorder.cancel()
+                }
+            }
+        }
+        if isHoldingMic {
+            let wasCancelling = micWillCancel
+            micDragOffset = min(0, max(value.translation.width, -Self.micCancelDistance - 30))
+            if micWillCancel != wasCancelling { Haptics.select() }
+        }
+    }
+
+    private func micPressEnded() {
+        micHoldTask?.cancel()
+        micHoldTask = nil
+        let wasHolding = isHoldingMic
+        let cancelled = micWillCancel
+        micPressStartedAt = nil
+        isHoldingMic = false
+        micDragOffset = 0
+
+        guard wasHolding else {
+            micTapped()
+            return
+        }
+        guard voiceRecorder.isRecording else { return }
+        if cancelled {
+            Haptics.tap()
+            voiceRecorder.cancel()
+        } else if voiceRecorder.elapsed < Self.minimumVoiceNoteSeconds {
+            voiceRecorder.cancel()
+            attachmentError = "Mantén presionado el micrófono para grabar."
+        } else {
+            Haptics.tap()
+            sendVoiceRecording()
+        }
+    }
+
+    private func micTapped() {
+        if voiceReview != nil {
+            sendReviewedVoiceNote()
+        } else if voiceRecorder.isRecording {
+            sendVoiceRecording()
+        } else {
+            startVoiceRecording()
+        }
+    }
+
+    private func stopVoiceRecordingForReview() {
+        Haptics.tap()
+        isPreparingVoiceReview = true
+        Task {
+            defer { isPreparingVoiceReview = false }
+            guard let data = await voiceRecorder.stopAndFetch(), let url = voiceRecorder.fileURL else {
+                voiceRecorder.cancel()
+                attachmentError = "No se pudo capturar el audio. Intenta grabar de nuevo."
+                return
+            }
+            withAnimation(Self.panelAnimation) {
+                voiceReview = VoiceNoteReview(url: url, data: data)
+            }
+        }
+    }
+
+    private func sendReviewedVoiceNote() {
+        guard let review = voiceReview else { return }
+        Haptics.tap()
+        voiceReview = nil
+        attachmentError = nil
+        let quoted = threadParentId == nil ? state.replyTarget : nil
+        state.replyTarget = nil
+        Task {
+            await store.sendVoiceNote(
+                data: review.data,
+                in: channel,
+                parentMessageId: threadParentId,
+                replyTo: quoted
+            )
+            try? FileManager.default.removeItem(at: review.url)
+        }
+    }
+
+    private func discardReviewedVoiceNote() {
+        guard let review = voiceReview else { return }
+        Haptics.tap()
+        withAnimation(Self.panelAnimation) { voiceReview = nil }
+        try? FileManager.default.removeItem(at: review.url)
     }
 
     /// Los paneles que sustituyen al teclado miden lo mismo que él para que el
@@ -4738,18 +4898,25 @@ private struct ComposerView: View {
                 .background(ZenitBrand.surfaceMuted)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-                Button(action: send) {
-                    Image(systemName: "paperplane.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Color(red: 0.08, green: 0.65, blue: 0.42))
-                        .clipShape(Circle())
+                if isUsingVoiceBar {
+                    // La barra de abajo ya trae Enviar/Descartar.
+                    EmptyView()
+                } else if showsMicButton {
+                    micButton
+                } else {
+                    Button(action: send) {
+                        Image(systemName: "paperplane.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Color(red: 0.08, green: 0.65, blue: 0.42))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .opacity(canSend ? 1 : 0.35)
+                    .accessibilityLabel("Enviar mensaje")
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .opacity(canSend ? 1 : 0.35)
-                .accessibilityLabel("Enviar mensaje")
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
@@ -4831,12 +4998,35 @@ private struct ComposerView: View {
 
     @ViewBuilder
     private var composerPanels: some View {
-        if voiceRecorder.isRecording {
+        if voiceRecorder.isRecording && !isPreparingVoiceReview {
             VoiceNoteBar(
                 recorder: voiceRecorder,
+                isHolding: isHoldingMic,
+                willCancel: micWillCancel,
+                onStop: { stopVoiceRecordingForReview() },
                 onSend: { sendVoiceRecording() },
                 onCancel: { voiceRecorder.cancel() }
             )
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if isPreparingVoiceReview {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Preparando nota de voz…")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .frame(minHeight: 64)
+            .background(ZenitBrand.surfaceElevated)
+            .overlay(alignment: .top) { Divider() }
+        } else if let review = voiceReview {
+            VoiceNoteReviewBar(
+                url: review.url,
+                onSend: { sendReviewedVoiceNote() },
+                onDiscard: { discardReviewedVoiceNote() }
+            )
+            .id(review.url)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         } else {
             switch activePanel {
@@ -6511,3 +6701,9 @@ private struct MissingChannelView: View {
     }
 }
 #endif
+
+/// Nota de voz grabada que se está revisando antes de enviarla.
+struct VoiceNoteReview: Equatable {
+    let url: URL
+    let data: Data
+}
