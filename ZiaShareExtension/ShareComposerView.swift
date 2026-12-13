@@ -355,7 +355,7 @@ private struct ShareChannelIcon: View {
 
     /// Máximo en píxeles: la extensión tiene ~120 MB, así que nunca se
     /// decodifica el icono completo.
-    private static let maxPixel: CGFloat = 90
+    private nonisolated static let maxPixel: CGFloat = 90
 
     private var rawIcon: String? { channel.metadata?.iconImage }
 
@@ -409,9 +409,9 @@ private struct ShareChannelIcon: View {
     private var fallback: some View {
         ZStack {
             RoundedRectangle(cornerRadius: min(10, size * 0.24), style: .continuous)
-                .fill(channel.tint.gradient)
+                .fill(channel.tint)
             Image(systemName: channel.symbolName)
-                .foregroundStyle(.white)
+                .foregroundStyle(channel.isVoice || channel.visibility == .private ? Color.white : ZenitBrand.orange)
                 .font(.system(size: max(13, size * 0.4), weight: .semibold))
         }
     }

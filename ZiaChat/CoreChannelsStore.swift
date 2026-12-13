@@ -97,7 +97,7 @@ final class CoreChannelsStore {
     private(set) var newMessagesDividerId: [String: String] = [:]
     /// Borradores por conversación (o por hilo, con el id de la raíz).
     private(set) var drafts: [String: ComposerDraft] = CoreChannelsStore.loadDrafts()
-    static let draftsDefaultsKey = "zia.composerDrafts"
+    nonisolated static let draftsDefaultsKey = "zia.composerDrafts"
     @ObservationIgnored private var draftsWriteTask: Task<Void, Never>?
     /// Conversaciones puestas en cero localmente; se respeta el cero unos
     /// segundos mientras el servidor procesa el markRead.
@@ -494,6 +494,7 @@ final class CoreChannelsStore {
     }
 
     func signOut() {
+        ZiaMailbox.shared.clearSession()
         DiagnosticsReporter.shared.breadcrumb("Cierre de sesión")
         refreshTask?.cancel()
         refreshTask = nil
@@ -1347,6 +1348,7 @@ final class CoreChannelsStore {
                 metadata: optimistic.metadata
             )
             message.author = optimistic.author
+            ZiaMailbox.shared.remove(optimistic.id, user: optimistic.userId)
             pendingSends[optimistic.id] = nil
             PendingUploadStorage.remove(pending.attachments)
             if let parentMessageId = optimistic.parentMessageId {
@@ -1363,6 +1365,11 @@ final class CoreChannelsStore {
             guard isLocalMessagePresent(optimistic) else {
                 PendingUploadStorage.remove(pending.attachments)
                 return
+            }
+            if pending.attachments.isEmpty && !optimistic.content.hasPrefix("/") &&
+                optimistic.metadata?.replyTo == nil && (error is URLError || (error as NSError).domain == NSURLErrorDomain) {
+                ZiaMailbox.shared.enqueue(user: optimistic.userId, text: optimistic.content,
+                    conversation: conversationId, parent: optimistic.parentMessageId, id: optimistic.id)
             }
             pendingSends[optimistic.id] = pending
             setLocalState(
@@ -1396,7 +1403,17 @@ final class CoreChannelsStore {
     }
 
     /// Descarta un mensaje fallido y sus archivos temporales.
+    func confirmQueuedMessage(_ id: String, conversation: String) {
+        guard let pending = pendingSends.removeValue(forKey: id) else { return }
+        if let parent = pending.message.parentMessageId {
+            threadReplies[parent]?.removeAll { $0.id == id }
+        } else {
+            removeMessage(id: id, conversationId: conversation)
+        }
+    }
+
     func discardFailed(messageId: String) {
+        ZiaMailbox.shared.remove(messageId, user: configuration.userId)
         guard let pending = pendingSends.removeValue(forKey: messageId) else { return }
         PendingUploadStorage.remove(pending.attachments)
         let conversationId = pending.message.conversationId

@@ -429,7 +429,7 @@ struct MediaEditorView: View {
                     ProgressView().tint(.white).controlSize(.small)
                 case .saved:
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(Color(red: 0.18, green: 0.85, blue: 0.55))
+                        .foregroundStyle(ZenitBrand.orange)
                 case .failed:
                     Image(systemName: "exclamationmark.circle")
                         .foregroundStyle(.orange)
@@ -539,7 +539,7 @@ struct MediaEditorView: View {
                         .overlay {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .stroke(
-                                    index == selectedIndex ? Color(red: 0.08, green: 0.65, blue: 0.42) : Color.white.opacity(0.25),
+                                    index == selectedIndex ? ZenitBrand.orange : Color.white.opacity(0.25),
                                     lineWidth: index == selectedIndex ? 2.5 : 1
                                 )
                         }
@@ -594,9 +594,9 @@ struct MediaEditorView: View {
             Button(action: sendAll) {
                 Image(systemName: "paperplane.fill")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ZenitBrand.onOrange)
                     .frame(width: 44, height: 44)
-                    .background(Color(red: 0.08, green: 0.65, blue: 0.42))
+                    .background(ZenitBrand.orange)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
@@ -921,7 +921,7 @@ private struct ImageCropView: View {
                 Spacer()
                 Button("Listo") { applyCrop() }
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Color(red: 0.18, green: 0.85, blue: 0.55))
+                    .foregroundStyle(ZenitBrand.orange)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -1168,7 +1168,7 @@ private struct ImageDrawView: View {
                 Spacer()
                 Button("Listo") { flatten() }
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Color(red: 0.18, green: 0.85, blue: 0.55))
+                    .foregroundStyle(ZenitBrand.orange)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)

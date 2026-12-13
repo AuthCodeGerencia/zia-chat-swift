@@ -105,7 +105,7 @@ struct ChannelDetailsSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(ZenitBrand.cream)
+            .background(ZenitBrand.ground)
             .navigationTitle("Detalles")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

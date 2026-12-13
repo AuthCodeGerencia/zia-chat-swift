@@ -508,8 +508,8 @@ struct PollComposerPanel: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(canSend ? Color(red: 0.0, green: 0.48, blue: 0.35) : Color.gray.opacity(0.4))
-                        .foregroundStyle(.white)
+                        .background(canSend ? ZenitBrand.orange : ZenitBrand.accentSoft)
+                        .foregroundStyle(canSend ? ZenitBrand.onOrange : ZenitBrand.accent)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -895,9 +895,9 @@ struct VoiceNoteBar: View {
                 Button(action: onSend) {
                     Image(systemName: "paperplane.fill")
                         .font(.callout.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ZenitBrand.onOrange)
                         .frame(width: 44, height: 44)
-                        .background(Color(red: 0.08, green: 0.65, blue: 0.42))
+                        .background(ZenitBrand.orange)
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -937,9 +937,9 @@ struct VoiceNoteReviewBar: View {
             Button(action: onSend) {
                 Image(systemName: "paperplane.fill")
                     .font(.callout.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ZenitBrand.onOrange)
                     .frame(width: 44, height: 44)
-                    .background(Color(red: 0.08, green: 0.65, blue: 0.42))
+                    .background(ZenitBrand.orange)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
@@ -1080,7 +1080,7 @@ final class AudioNotePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
 struct AudioMessageView: View {
     let url: URL
-    var tint: Color = Color(red: 0.08, green: 0.55, blue: 0.40)
+    var tint: Color = ZenitBrand.accent
     var sliderWidth: CGFloat = 150
     @StateObject private var player = AudioNotePlayer()
 

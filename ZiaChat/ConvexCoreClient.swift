@@ -601,11 +601,11 @@ actor ConvexCoreClient {
         return try decoder.decode([CoreUserLite].self, from: data)
     }
 
-    private func query<T: Decodable>(_ path: String, _ args: [String: Any]) async throws -> T {
+    func query<T: Decodable>(_ path: String, _ args: [String: Any]) async throws -> T {
         try await call(endpoint: "query", path: path, args: args)
     }
 
-    private func mutation<T: Decodable>(_ path: String, _ args: [String: Any]) async throws -> T {
+    func mutation<T: Decodable>(_ path: String, _ args: [String: Any]) async throws -> T {
         try await call(endpoint: "mutation", path: path, args: args)
     }
 

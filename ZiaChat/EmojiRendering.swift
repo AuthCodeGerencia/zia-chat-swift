@@ -164,7 +164,48 @@ struct EmojiAwareText: View {
     /// no puede tener menciones ni enlaces: evita el detector y el regex de
     /// menciones en la mayoría de mensajes.
     private static func mayContainRichContent(_ text: String) -> Bool {
-        text.contains("@") || LinkDetection.mayContainLink(text)
+        text.contains("@") || LinkDetection.mayContainLink(text) || hasFormatting(text)
+    }
+
+    private static func hasFormatting(_ text: String) -> Bool {
+        text.contains("*") || text.contains("<u>") || text.contains("`") || text.hasPrefix("Azank · ")
+    }
+
+    private static let formatting = try? NSRegularExpression(pattern: #"\*\*([^*\n]+?)\*\*|\*([^*\n]+?)\*|<u>([^<\n]+?)</u>|`([^`\n]+?)`"#)
+    private static let record = try? NSRegularExpression(pattern: #"^Azank · (cliente|proyecto|factura) #([0-9]{1,16}) · [^\n]{1,180}$"#)
+
+    private static func applyFormatting(_ result: NSMutableAttributedString) {
+        let raw = result.string as NSString
+        let all = NSRange(location: 0, length: result.length)
+        if let match = record?.firstMatch(in: result.string, range: all) {
+            let id = raw.substring(with: match.range(at: 2))
+            let path = switch raw.substring(with: match.range(at: 1)) {
+            case "cliente": "/dashboard/clients?client=" + id
+            case "factura": "/dashboard/invoices?id=" + id
+            default: "/dashboard/projects/" + id
+            }
+            if let url = URL(string: CoreEnvironment.shared.appURL + path) {
+                result.addAttributes([.link: url, .font: UIFont.preferredFont(forTextStyle: .headline)], range: all)
+            }
+            return
+        }
+        let font = UIFont.preferredFont(forTextStyle: .body)
+        for match in (formatting?.matches(in: result.string, range: all) ?? []).reversed() {
+            guard let token = (1..<match.numberOfRanges).first(where: { match.range(at: $0).location != NSNotFound }) else { continue }
+            let inner = match.range(at: token)
+            switch token {
+            case 1, 2:
+                if let descriptor = font.fontDescriptor.withSymbolicTraits(token == 1 ? .traitBold : .traitItalic) {
+                    result.addAttribute(.font, value: UIFont(descriptor: descriptor, size: font.pointSize), range: inner)
+                }
+            case 3:
+                result.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: inner)
+            default:
+                result.addAttribute(.font, value: UIFont.monospacedSystemFont(ofSize: font.pointSize, weight: .regular), range: inner)
+            }
+            result.deleteCharacters(in: NSRange(location: NSMaxRange(inner), length: NSMaxRange(match.range) - NSMaxRange(inner)))
+            result.deleteCharacters(in: NSRange(location: match.range.location, length: inner.location - match.range.location))
+        }
     }
 
     private static func mentionRegex(for names: [String]) -> NSRegularExpression? {
@@ -177,6 +218,7 @@ struct EmojiAwareText: View {
     }
 
     private var needsInteractiveRendering: Bool {
+        if Self.hasFormatting(value) { return true }
         guard Self.mayContainRichContent(value) else { return false }
         if value.range(of: #"(?i)(https?://|www\.)\S+"#, options: .regularExpression) != nil {
             return true
@@ -260,6 +302,7 @@ struct EmojiAwareText: View {
             }
         }
 
+        if Self.hasFormatting(value) { Self.applyFormatting(result) }
         return (try? AttributedString(result, including: \.uiKit)) ?? AttributedString(value)
         #else
         return AttributedString(value)

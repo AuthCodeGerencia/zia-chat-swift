@@ -303,9 +303,8 @@ struct CoreChannel: Identifiable, Codable, Hashable {
     }
 
     var tint: Color {
-        // Paleta Grupo Zenit: teal corporativo, oliva y khaki.
-        if isVoice { return ZenitBrand.khakiFill }
-        return visibility == .private ? ZenitBrand.oliveFill : ZenitBrand.teal
+        if isVoice { return ZenitBrand.voiceFill }
+        return visibility == .private ? ZenitBrand.graphite : ZenitBrand.charcoal
     }
 }
 

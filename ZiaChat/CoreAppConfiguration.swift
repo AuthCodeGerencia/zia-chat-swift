@@ -123,7 +123,7 @@ enum CoreConfigurationStore {
     /// App Group compartido entre la app y la Share Extension. Debe estar
     /// habilitado en ambos targets (Signing & Capabilities) y en el portal
     /// de Apple Developer.
-    static let appGroupIdentifier = "group.authcode.ZiaChat"
+    nonisolated static let appGroupIdentifier = "group.authcode.ZiaChat"
 
     private static var sharedDefaults: UserDefaults? {
         UserDefaults(suiteName: appGroupIdentifier)

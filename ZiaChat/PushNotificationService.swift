@@ -98,6 +98,11 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate 
 
     func configure() {
         UNUserNotificationCenter.current().delegate = self
+        let reply = UNTextInputNotificationAction(identifier:"ZIA_SEND", title:"Responder",
+            options:[.authenticationRequired], textInputButtonTitle:"Enviar", textInputPlaceholder:"Mensaje")
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier:"ZIA_REPLY", actions:[reply], intentIdentifiers:[])
+        ])
         Task { await refreshAuthorizationStatus() }
     }
 
@@ -234,6 +239,20 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate 
     ) {
         let userInfo = response.notification.request.content.userInfo
         let destination = Self.destination(from: userInfo)
+        if let response = response as? UNTextInputNotificationResponse,
+           response.actionIdentifier == "ZIA_SEND", let conversation = destination.conversationId,
+           let owner = userInfo["recipientId"] as? String {
+            let text = response.userText.trimmingCharacters(in:.whitespacesAndNewlines)
+            let parent = userInfo["parentMessageId"] as? String
+            Task { @MainActor in
+                defer { completionHandler() }
+                let store = ContentView.sharedStore
+                guard !text.isEmpty, store.configuration.userId == owner, !CoreChannelsStore.isDemo else { return }
+                ZiaMailbox.shared.enqueue(user:owner,text:text,conversation:conversation,parent:parent,id:UUID().uuidString)
+                await ZiaMailbox.shared.flush(store)
+            }
+            return
+        }
         completionHandler()
         guard !Self.isWhatsAppPush(userInfo) else { return }
 

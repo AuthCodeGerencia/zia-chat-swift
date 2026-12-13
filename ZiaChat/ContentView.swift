@@ -62,6 +62,13 @@ struct ContentView: View {
                 LoginView(store: store, showingSettings: $showingSettings)
             }
         }
+        .task(id: store.configuration.userId + (scenePhase == .active ? ":active" : ":idle")) {
+            guard scenePhase == .active, !CoreChannelsStore.isDemo, store.configuration.isUsable else { return }
+            while !Task.isCancelled {
+                if scenePhase == .active { await ZiaMailbox.shared.refresh(store) }
+                do { try await Task.sleep(for: .seconds(55)) } catch { return }
+            }
+        }
         .sheet(isPresented: $showingSettings) {
             SettingsView(store: store)
         }
@@ -115,6 +122,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             handleScenePhaseChange(phase)
+            if phase == .active { Task { await ZiaMailbox.shared.flush(store) } }
         }
         .task {
             guard store.configuration.isUsable else {
@@ -275,35 +283,13 @@ private struct LoginView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(zenitHex: 0x071A24),
-                        Color(zenitHex: 0x0B5362),
-                        Color(zenitHex: 0x13B7AA)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
-
-                Circle()
-                    .fill(Color.white.opacity(0.08))
-                    .frame(width: 280, height: 280)
-                    .offset(x: 150, y: -250)
-
-                Circle()
-                    .fill(ZenitBrand.khaki.opacity(0.18))
-                    .frame(width: 220, height: 220)
-                    .offset(x: -150, y: 310)
+                Color("LaunchBackground").ignoresSafeArea()
 
                 ScrollView {
                     VStack(spacing: 24) {
                         VStack(spacing: 14) {
-                            ZiaLoginLogo()
-
-                            Text("Zia Chat")
-                                .font(ZenitFont.font(size: 34, weight: .bold))
-                                .foregroundStyle(.white)
+                            Image("ZiaLogoOnDark")
+                                .accessibilityLabel("Zia Chat")
 
                             Text("Tu equipo, tus conversaciones y todo lo importante en un solo lugar.")
                                 .font(.subheadline)
@@ -323,7 +309,7 @@ private struct LoginView: View {
                             }
 
                             loginField(title: "Correo electrónico", systemImage: "envelope.fill") {
-                                TextField("nombre@empresa.com", text: $email)
+                                TextField("Correo electrónico", text: $email, prompt: Text(verbatim: "nombre@empresa.com"))
                                     .textInputAutocapitalization(.never)
                                     .keyboardType(.emailAddress)
                                     .textContentType(.username)
@@ -344,7 +330,7 @@ private struct LoginView: View {
                                 HStack(spacing: 10) {
                                     if store.isLoggingIn {
                                         ProgressView()
-                                            .tint(.white)
+                                            .tint(ZenitBrand.accent)
                                     }
                                     Text(store.isLoggingIn ? "Ingresando..." : "Entrar a Zia")
                                         .font(.headline)
@@ -357,8 +343,8 @@ private struct LoginView: View {
                                 .frame(height: 52)
                             }
                             .buttonStyle(.plain)
-                            .foregroundStyle(.white)
-                            .background(canLogin ? ZenitBrand.accentFill : Color.gray.opacity(0.45))
+                            .foregroundStyle(canLogin ? ZenitBrand.onOrange : ZenitBrand.accent)
+                            .background(canLogin ? ZenitBrand.orange : ZenitBrand.accentSoft)
                             .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                             .disabled(!canLogin)
 
@@ -375,7 +361,7 @@ private struct LoginView: View {
                                 .frame(maxWidth: .infinity, alignment: .center)
                         }
                         .padding(24)
-                        .background(ZenitBrand.surface.opacity(0.97))
+                        .background(ZenitBrand.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                         .shadow(color: Color.black.opacity(0.18), radius: 24, y: 14)
                     }
@@ -416,7 +402,7 @@ private struct LoginView: View {
         VStack(alignment: .leading, spacing: 7) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(ZenitBrand.olive)
+                .foregroundStyle(ZenitBrand.ink)
 
             HStack(spacing: 12) {
                 Image(systemName: systemImage)
@@ -436,52 +422,6 @@ private struct LoginView: View {
     }
 }
 
-private struct ZiaLoginLogo: View {
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 27, style: .continuous)
-                .fill(Color.white.opacity(0.94))
-                .frame(width: 108, height: 94)
-
-            Text("Z")
-                .font(.system(size: 58, weight: .black, design: .rounded))
-                .foregroundStyle(Color(zenitHex: 0x07364B))
-                .frame(width: 108, height: 94)
-
-            LoginLogoTail()
-                .fill(Color.white.opacity(0.94))
-                .frame(width: 28, height: 24)
-                .rotationEffect(.degrees(-18))
-                .offset(x: 12, y: 11)
-        }
-        .padding(13)
-        .background(
-            LinearGradient(
-                colors: [Color(zenitHex: 0x16A8E0), Color(zenitHex: 0x1BD6A8)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 34, style: .continuous)
-                .stroke(Color.white.opacity(0.24), lineWidth: 1)
-        }
-        .shadow(color: Color.black.opacity(0.22), radius: 18, y: 10)
-    }
-}
-
-private struct LoginLogoTail: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.closeSubpath()
-        return path
-    }
-}
-
 /// Filtros del index de canales (chips estilo WhatsApp). El orden de los
 /// casos es el orden de los chips.
 enum ChannelListFilter: String, CaseIterable {
@@ -491,6 +431,7 @@ enum ChannelListFilter: String, CaseIterable {
     case directos
     case hilos
     case favoritos
+    case archivados
     case noLeidos
     case voz
 
@@ -500,6 +441,7 @@ enum ChannelListFilter: String, CaseIterable {
         case .canales: return "Canales"
         case .directos: return "Directos"
         case .hilos: return "Hilos"
+        case .archivados: return "Archivados"
         case .favoritos: return "Favoritos"
         case .noLeidos: return "No leídos"
         case .voz: return "Voz"
@@ -512,6 +454,7 @@ enum ChannelListFilter: String, CaseIterable {
         case .canales: return "number"
         case .directos: return "person.2.fill"
         case .hilos: return "bubble.left.and.bubble.right.fill"
+        case .archivados: return "archivebox"
         case .favoritos: return "star.fill"
         case .noLeidos: return "circlebadge.fill"
         case .voz: return "speaker.wave.2.fill"
@@ -584,7 +527,15 @@ private struct ChannelListView: View {
     @Binding var showingSettings: Bool
     @Binding var showingNewChannel: Bool
     @Binding var navigationPath: [CoreChannel.ID]
+    @FocusState private var searchFocused: Bool
     @State private var searchText = ""
+    @State private var showActivity = false
+    @State private var archived = Set<String>()
+
+    private func archive(_ id: String) {
+        if !archived.insert(id).inserted { archived.remove(id) }
+        UserDefaults.standard.set(Array(archived), forKey:"zia.archived."+store.configuration.userId)
+    }
     @State private var channelToEdit: CoreChannel?
     @State private var channelFilter: ChannelListFilter
     @State private var showNewDM = false
@@ -631,6 +582,20 @@ private struct ChannelListView: View {
                 defaultChannelContent(snapshot)
             }
         }
+        .onAppear {
+            archived = Set(UserDefaults.standard.stringArray(forKey: "zia.archived." + store.configuration.userId) ?? [])
+            #if DEBUG
+            if CoreChannelsStore.isDemo && ProcessInfo.processInfo.arguments.contains("-zia-activity") {
+                showActivity = true
+            }
+            #endif
+        }
+        .sheet(isPresented:$showActivity) {
+            ZiaActivity(store:store) { id in
+                store.selectedChannelId = id
+                navigationPath = [id]
+            }
+        }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(ZenitBrand.surface)
@@ -666,11 +631,8 @@ private struct ChannelListView: View {
         .sheet(item: $selectedThreadItem) { item in
             ThreadView(store: store, channel: item.channel, root: item.summary.root)
         }
-        .searchable(
-            text: $searchText,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Buscar palabras clave en canales"
-        )
+        .safeAreaInset(edge: .top, spacing: 0) { channelSearchBar }
+        .scrollDismissesKeyboard(.interactively)
         .onChange(of: searchText) { _, newValue in
             store.updateChannelSearch(newValue)
         }
@@ -692,15 +654,26 @@ private struct ChannelListView: View {
         }
         .navigationTitle("ZiaChat")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(ZenitBrand.surface, for: .navigationBar)
+        .toolbarBackground(Color("LaunchBackground"), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Image("ZiaLogoOnDark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 49, height: 38)
+                    .accessibilityLabel("Zia Chat")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showingNewChannel = true
                 } label: {
                     Image(systemName: "square.and.pencil")
+                        .foregroundStyle(ZenitBrand.onOrange)
                 }
+                .buttonStyle(.borderedProminent)
+                .tint(ZenitBrand.orange)
                 .disabled(!store.configuration.isUsable)
                 .accessibilityLabel("Nuevo canal")
             }
@@ -719,6 +692,7 @@ private struct ChannelListView: View {
                 }
 
                 ChannelBottomBar(
+                    onActivity: { showActivity = true },
                     onNotifications: { showingNotificationSettings = true },
                     onSettings: { showingSettings = true },
                     onSignOut: {
@@ -735,14 +709,53 @@ private struct ChannelListView: View {
         }
     }
 
+    private var channelSearchBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.white.opacity(0.75))
+                TextField("Buscar palabras clave en canales", text: $searchText,
+                          prompt: Text("Buscar palabras clave en canales").foregroundStyle(.white.opacity(0.72)))
+                    .foregroundStyle(.white)
+                    .tint(ZenitBrand.orange)
+                    .focused($searchFocused)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.white.opacity(0.75))
+                            .frame(width: 32, height: 44)
+                    }
+                    .accessibilityLabel("Borrar búsqueda")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(ZenitBrand.charcoal, in: Capsule())
+            if searchFocused {
+                Button("Cancelar") {
+                    searchText = ""
+                    searchFocused = false
+                }
+                .foregroundStyle(ZenitBrand.orange)
+            }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color("LaunchBackground"))
+    }
+
     private func makeSnapshot() -> ChannelListSnapshot {
         let userId = store.configuration.userId
-        let channelItems = store.channels.map(channelItem)
-        let directItems = store.directMessages.map(directItem)
+        let channelItems = store.channels.filter { !archived.contains($0.id) }.map(channelItem)
+        let directItems = store.directMessages.filter { !archived.contains($0.id) }.map(directItem)
         let chatItems = (channelItems + directItems)
             .sorted(by: ChannelListItem.activityOrder)
         let favoriteIds = store.favoriteChannelIds
-        let textChannels = store.textChannels
+        let textChannels = store.textChannels.filter { !archived.contains($0.id) }
 
         let threadItems = textChannels
             .flatMap { channel -> [ChannelThreadItem] in
@@ -820,8 +833,8 @@ private struct ChannelListView: View {
 
     private func filterChip(_ filter: ChannelListFilter, snapshot: ChannelListSnapshot) -> some View {
         let isSelected = activeFilter == filter
-        let chipBackground: Color = isSelected ? ZenitBrand.accentFill : ZenitBrand.surfaceMuted
-        let chipForeground: Color = isSelected ? .white : .primary
+        let chipBackground: Color = isSelected ? ZenitBrand.orange : ZenitBrand.surfaceMuted
+        let chipForeground: Color = isSelected ? ZenitBrand.onOrange : .primary
         let badgeCount: Int = switch filter {
         case .noLeidos: snapshot.totalUnreadCount
         case .canales: snapshot.channelsUnreadCount
@@ -844,10 +857,10 @@ private struct ChannelListView: View {
                 if badgeCount > 0 {
                     Text(CoreFormat.badgeCount(badgeCount))
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(isSelected ? ZenitBrand.accentFill : Color.white)
+                        .foregroundStyle(isSelected ? ZenitBrand.orange : ZenitBrand.onOrange)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(isSelected ? Color.white : ZenitBrand.accentFill)
+                        .background(isSelected ? ZenitBrand.onOrange : ZenitBrand.orange)
                         .clipShape(Capsule())
                 }
             }
@@ -865,6 +878,10 @@ private struct ChannelListView: View {
     @ViewBuilder
     private func defaultChannelContent(_ snapshot: ChannelListSnapshot) -> some View {
         switch activeFilter {
+        case .archivados:
+            if archived.isEmpty { Text("No hay conversaciones archivadas").foregroundStyle(.secondary) }
+            ForEach(store.channels.filter { archived.contains($0.id) }) { channel in channelRow(channel) }
+            ForEach(store.directMessages.filter { archived.contains($0.id) }) { dm in directMessageRow(dm) }
         case .todos:
             allChannelsContent(snapshot)
         case .canales:
@@ -1072,6 +1089,8 @@ private struct ChannelListView: View {
             onSelect: { openDM(dm) },
             onToggleFavorite: { store.toggleFavorite(dm.id) },
             onToggleMuted: { store.toggleMuted(dm.id) },
+            archived: archived.contains(dm.id),
+            onArchive: { archive(dm.id) },
             onMarkRead: { Task { await store.markChannelAsRead(dm.chatTarget) } }
         )
     }
@@ -1092,6 +1111,8 @@ private struct ChannelListView: View {
             },
             onToggleFavorite: { store.toggleFavorite(channel.id) },
             onToggleMuted: { store.toggleMuted(channel.id) },
+            archived: archived.contains(channel.id),
+            onArchive: { archive(channel.id) },
             onMarkRead: { Task { await store.markChannelAsRead(channel) } },
             onSettings: { channelToEdit = channel }
         )
@@ -1135,6 +1156,7 @@ private struct ChannelListView: View {
 }
 
 private struct ChannelBottomBar: View {
+    let onActivity: () -> Void
     let onNotifications: () -> Void
     let onSettings: () -> Void
     let onSignOut: () -> Void
@@ -1150,15 +1172,24 @@ private struct ChannelBottomBar: View {
             .foregroundStyle(Color.accentColor)
             .frame(maxWidth: .infinity)
 
+            Button(action:onActivity) {
+                VStack(spacing:3) {
+                    Image(systemName:"tray.full").font(.title3.weight(.semibold))
+                    Text("Al día").font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(Color(uiColor:.secondaryLabel))
+                .frame(maxWidth:.infinity)
+            }
+            .accessibilityLabel("Ponerme al día")
             Menu {
                 Button(action: onNotifications) {
                     Label("Notificaciones", systemImage: "bell")
                 }
                 Button(action: onSettings) {
-                    Label("Settings", systemImage: "gearshape")
+                    Label("Ajustes", systemImage: "gearshape")
                 }
                 Button(role: .destructive, action: onSignOut) {
-                    Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
+                    Label("Cerrar sesión", systemImage: "rectangle.portrait.and.arrow.right")
                 }
             } label: {
                 VStack(spacing: 3) {
@@ -1167,7 +1198,7 @@ private struct ChannelBottomBar: View {
                     Text("Perfil")
                         .font(.caption2.weight(.semibold))
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(uiColor: .secondaryLabel))
                 .frame(maxWidth: .infinity)
             }
         }
@@ -1223,7 +1254,7 @@ private struct DirectMessageRow: View {
                     if dm.unreadCount > 0 {
                         CountBadge(
                             text: CoreFormat.badgeCount(dm.unreadCount),
-                            color: dm.mentionCount > 0 ? .red : ZenitBrand.accentFill
+                            color: dm.mentionCount > 0 ? .red : ZenitBrand.orange
                         )
                     }
                 }
@@ -1246,6 +1277,8 @@ private struct DirectMessageNavigationRow: View {
     let onSelect: () -> Void
     let onToggleFavorite: () -> Void
     let onToggleMuted: () -> Void
+    let archived: Bool
+    let onArchive: () -> Void
     let onMarkRead: () -> Void
 
     private var isUnread: Bool {
@@ -1283,6 +1316,12 @@ private struct DirectMessageNavigationRow: View {
                 )
             }
         }
+        .overlay(alignment:.leading) {
+            if let status = ZiaMailbox.shared.presence[dm.peer.id] {
+                Circle().fill(status == "busy" ? Color.red : status == "away" ? Color.orange : Color.green)
+                    .frame(width:11,height:11).offset(x:31,y:15).allowsHitTesting(false)
+            }
+        }
         .swipeActions(edge: .leading, allowsFullSwipe: isUnread) {
             if isUnread {
                 Button(action: onMarkRead) {
@@ -1299,13 +1338,16 @@ private struct DirectMessageNavigationRow: View {
             .tint(.orange)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(action:onArchive) {
+                Label(archived ? "Restaurar" : "Archivar", systemImage:"archivebox")
+            }.tint(ZenitBrand.accent)
             Button(action: onToggleMuted) {
                 Label(
                     isMuted ? "Activar" : "Silenciar",
                     systemImage: isMuted ? "bell" : "bell.slash"
                 )
             }
-            .tint(ZenitBrand.oliveFill)
+            .tint(ZenitBrand.graphite)
         }
     }
 }
@@ -1416,10 +1458,10 @@ private struct ChannelSearchResultRow: View {
 
                 Text(incidenceLabel)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ZenitBrand.onOrange)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
-                    .background(ZenitBrand.accentFill)
+                    .background(ZenitBrand.orange)
                     .clipShape(Capsule())
             }
             .padding(.vertical, 4)
@@ -1438,6 +1480,8 @@ private struct ChannelNavigationRow: View {
     let onSelect: () -> Void
     let onToggleFavorite: () -> Void
     let onToggleMuted: () -> Void
+    let archived: Bool
+    let onArchive: () -> Void
     let onMarkRead: () -> Void
     let onSettings: () -> Void
 
@@ -1497,10 +1541,18 @@ private struct ChannelNavigationRow: View {
             .tint(.orange)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(action: onArchive) {
+                Label(archived ? "Restaurar" : "Archivar", systemImage: "archivebox")
+            }
+            .tint(ZenitBrand.accent)
+            Button(action: onToggleMuted) {
+                Label(isMuted ? "Activar" : "Silenciar", systemImage: isMuted ? "bell" : "bell.slash")
+            }
+            .tint(.indigo)
             Button(action: onSettings) {
                 Label("Configurar", systemImage: "gearshape.fill")
             }
-            .tint(ZenitBrand.oliveFill)
+            .tint(ZenitBrand.graphite)
         }
     }
 }
@@ -1556,7 +1608,7 @@ private struct ChannelRowView: View {
                 if let preview {
                     Text(CoreFormat.conversationTime(preview.createdAt))
                         .font(.caption2)
-                        .foregroundStyle(channel.unreadCount > 0 ? Color.green : .secondary)
+                        .foregroundStyle(channel.unreadCount > 0 ? ZenitBrand.accent : .secondary)
                 }
 
                 HStack(spacing: 6) {
@@ -1570,7 +1622,7 @@ private struct ChannelRowView: View {
                     if channel.mentionCount > 0 {
                         CountBadge(text: "@\(CoreFormat.badgeCount(channel.mentionCount))", color: .red)
                     } else if channel.unreadCount > 0 {
-                        CountBadge(text: CoreFormat.badgeCount(channel.unreadCount), color: .green)
+                        CountBadge(text: CoreFormat.badgeCount(channel.unreadCount), color: ZenitBrand.orange)
                     }
                 }
 
@@ -1685,6 +1737,9 @@ private struct ChatDetailView: View {
     @State private var highlightedMessageId: String?
     @State private var pendingJumpId: String?
     @State private var selectedMessage: CoreMessage?
+    @State private var toolsMessage: CoreMessage?
+    @State private var showTools = false
+    @AppStorage("zia.compact") private var compact = false
     @State private var threadRoot: CoreMessage?
     @State private var messageToForward: CoreMessage?
     @State private var messageInfoTarget: CoreMessage?
@@ -1759,7 +1814,7 @@ private struct ChatDetailView: View {
         // La barra de navegación oculta desactiva el swipe-back nativo;
         // este helper lo vuelve a habilitar.
         .background(InteractivePopGestureEnabler())
-        .background(ZenitBrand.cream)
+        .background(ZenitBrand.ground)
         .overlay {
             if let selectedMessage {
                 MessageActionOverlay(
@@ -1767,6 +1822,7 @@ private struct ChatDetailView: View {
                     isMine: selectedMessage.userId == store.configuration.userId,
                     isPinned: store.isPinned(selectedMessage),
                     onDismiss: { self.selectedMessage = nil },
+                    onTools: { self.selectedMessage = nil; toolsMessage = selectedMessage },
                     onReply: {
                         composerState.replyTarget = selectedMessage
                         isComposerFocused = true
@@ -1829,6 +1885,14 @@ private struct ChatDetailView: View {
                 .transition(.opacity)
                 .zIndex(20)
             }
+        }
+        .sheet(isPresented: $showTools) {
+            ZiaActivity(store: store, channel: channel, composer: composerState) { id in
+                if id != channel.id { store.selectedChannelId = id; navigationPath = [id] }
+            }
+        }
+        .sheet(item: $toolsMessage) { message in
+            ZiaActivity(store: store, channel: channel, source: message)
         }
         .sheet(item: $threadRoot) { message in
             ThreadView(store: store, channel: channel, root: message)
@@ -1921,6 +1985,7 @@ private struct ChatDetailView: View {
             voiceActive: isConnectedToChannelVoice,
             onBack: { dismiss() },
             onShowDetails: { showChannelDetails = true },
+            onTools: { showTools = true },
             onShowThreads: channel.conversationId == nil ? nil : { showThreadsOverview = true },
             // Los DMs no tienen fila en core_channels, así que no tienen sala de voz.
             onToggleVoice: channel.isDirectMessage ? nil : { withAnimation(.snappy) { showVoicePanel.toggle() } },
@@ -1996,13 +2061,13 @@ private struct ChatDetailView: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ZenitBrand.onOrange)
                     .frame(width: 30, height: 30)
-                    .background(ZenitBrand.accentFill)
+                    .background(ZenitBrand.orange)
                     .clipShape(Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(unreadThreadCount == 1 ? "Hay respuestas nuevas en un thread" : "Hay respuestas nuevas en \(unreadThreadCount) threads")
+                    Text(unreadThreadCount == 1 ? "Hay respuestas nuevas en un hilo" : "Hay respuestas nuevas en \(unreadThreadCount) threads")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text("Si no ves mensajes nuevos aquí, están dentro de hilos.")
@@ -2160,7 +2225,7 @@ private struct ChatDetailView: View {
     private func messageRow(_ row: MessageRowModel, context: MessageListContext) -> some View {
         let message = row.message
         let isMine = message.userId == context.currentUserId
-        let rowBackground: Color = message.id == highlightedMessageId ? ZenitBrand.tealSoft : Color.clear
+        let rowBackground: Color = message.id == highlightedMessageId ? ZenitBrand.accentSoft : Color.clear
 
         let isOldest = message.id == context.oldestMessageId
         return VStack(alignment: .leading, spacing: 0) {
@@ -2172,7 +2237,7 @@ private struct ChatDetailView: View {
             }
             messageBubble(message, isMine: isMine, showAuthorInfo: row.showAuthorInfo, context: context)
                 .padding(.horizontal, 6)
-                .padding(.vertical, row.showAuthorInfo ? 6 : 1)
+                .padding(.vertical, row.showAuthorInfo ? (compact ? 2 : 6) : 1)
                 .background(rowBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
         }
@@ -2208,13 +2273,13 @@ private struct ChatDetailView: View {
     private var newMessagesDivider: some View {
         HStack(spacing: 8) {
             Rectangle()
-                .fill(Color.red.opacity(0.55))
+                .fill(ZenitBrand.orange.opacity(0.65))
                 .frame(height: 1)
             Text("Nuevos mensajes")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.red)
+                .foregroundStyle(ZenitBrand.accent)
             Rectangle()
-                .fill(Color.red.opacity(0.55))
+                .fill(ZenitBrand.orange.opacity(0.65))
                 .frame(height: 1)
         }
         .padding(.horizontal, 6)
@@ -2277,10 +2342,10 @@ private struct ChatDetailView: View {
                 Image(systemName: "arrow.down")
                     .font(.caption.weight(.bold))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(ZenitBrand.onOrange)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(ZenitBrand.accentFill)
+            .background(ZenitBrand.orange)
             .clipShape(Capsule())
             .shadow(color: ZenitBrand.shadow(0.18), radius: 6, y: 2)
         }
@@ -2541,7 +2606,6 @@ private struct ChannelVoiceCard: View {
     let channel: CoreChannel
     let onJoin: () -> Void
 
-    private static let coreGreen = ZenitBrand.accent
 
     private var isConnectedHere: Bool {
         voiceStore.connectedChannel?.id == channel.id && voiceStore.isConnected
@@ -2556,7 +2620,7 @@ private struct ChannelVoiceCard: View {
             HStack(spacing: 10) {
                 Image(systemName: "speaker.wave.2.fill")
                     .font(.subheadline)
-                    .foregroundStyle(Self.coreGreen)
+                    .foregroundStyle(ZenitBrand.accent)
                     .frame(width: 36, height: 36)
                     .background(ZenitBrand.surface)
                     .clipShape(Circle())
@@ -2579,7 +2643,7 @@ private struct ChannelVoiceCard: View {
                     ForEach(voiceStore.participants) { participant in
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(participant.isSpeaking ? Color.green : Self.coreGreen)
+                                .fill(participant.isSpeaking ? Color.green : ZenitBrand.accent)
                                 .frame(width: 8, height: 8)
                             Text(participant.name)
                                 .font(.caption)
@@ -2652,7 +2716,7 @@ private struct ChannelVoiceCard: View {
                         if isJoining {
                             ProgressView()
                                 .controlSize(.small)
-                                .tint(.white)
+                                .tint(ZenitBrand.onOrange)
                         } else {
                             Image(systemName: "mic.fill")
                         }
@@ -2662,7 +2726,8 @@ private struct ChannelVoiceCard: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(ZenitBrand.accentFill)
+                .tint(ZenitBrand.orange)
+                .foregroundStyle(ZenitBrand.onOrange)
                 .disabled(isJoining)
             }
 
@@ -2673,11 +2738,11 @@ private struct ChannelVoiceCard: View {
             }
         }
         .padding(12)
-        .background(isConnectedHere ? ZenitBrand.tealSoft : ZenitBrand.surfaceMuted)
+        .background(isConnectedHere ? ZenitBrand.accentSoft : ZenitBrand.surfaceMuted)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
-                .stroke(isConnectedHere ? Self.coreGreen.opacity(0.4) : ZenitBrand.hairline, lineWidth: 1)
+                .stroke(isConnectedHere ? ZenitBrand.accent.opacity(0.4) : ZenitBrand.hairline, lineWidth: 1)
         }
         .padding(.horizontal, 10)
         .padding(.top, 8)
@@ -2723,6 +2788,7 @@ private struct ChatTopBar: View {
     var voiceActive: Bool = false
     let onBack: () -> Void
     let onShowDetails: () -> Void
+    let onTools: () -> Void
     var onShowThreads: (() -> Void)? = nil
     var onToggleVoice: (() -> Void)? = nil
     var onToggleSearch: (() -> Void)? = nil
@@ -2770,6 +2836,9 @@ private struct ChatTopBar: View {
 
             Spacer(minLength: 0)
 
+            Button(action:onTools) {
+                Image(systemName:"tray.full").frame(width:44, height:44)
+            }.accessibilityLabel("Herramientas de Zia")
             if let onShowThreads {
                 Button(action: onShowThreads) {
                     Image(systemName: "bubble.left.and.bubble.right")
@@ -2779,10 +2848,10 @@ private struct ChatTopBar: View {
                             if unreadThreads > 0 {
                                 Text(CoreFormat.badgeCount(unreadThreads))
                                     .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(ZenitBrand.onOrange)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
-                                    .background(ZenitBrand.accentFill)
+                                    .background(ZenitBrand.orange)
                                     .clipShape(Capsule())
                                     .offset(x: -2, y: 6)
                             }
@@ -2825,14 +2894,6 @@ private struct ChatTopBar: View {
                 .accessibilityLabel(voiceActive ? "Voz del canal, conectado" : "Voz del canal")
             }
 
-            Button(action: onShowDetails) {
-                Image(systemName: "info.circle")
-                    .font(.title3.weight(.semibold))
-                    .frame(width: Self.controlSize, height: Self.controlSize)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.primary)
-            .accessibilityLabel("Información del canal")
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
@@ -2882,7 +2943,8 @@ private struct VoiceChannelView: View {
                             Task { await joinVoiceChannel() }
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(ZenitBrand.accentFill)
+                        .tint(ZenitBrand.orange)
+                        .foregroundStyle(ZenitBrand.onOrange)
                     }
                 }
             }
@@ -3009,7 +3071,7 @@ private struct VoiceChannelHeader: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(channel.displayName)
                     .font(.subheadline.weight(.semibold))
-                Text("Voice channel")
+                Text("Canal de voz")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -3112,7 +3174,7 @@ private struct VoiceControls: View {
 private struct VoiceControlButton: View {
     let title: String
     let systemImage: String
-    var color: Color = ZenitBrand.accentFill
+    var color: Color = ZenitBrand.voiceFill
     var isActive = false
     let action: () -> Void
 
@@ -3192,7 +3254,7 @@ private struct ConnectedVoiceBar: View {
         case .connected:
             return "\(voiceStore.participants.count) connected"
         default:
-            return "Voice channel"
+            return "Canal de voz"
         }
     }
 }
@@ -3482,7 +3544,7 @@ private struct MessageBubble: View {
 
                             if hasUnreadThread {
                                 Circle()
-                                    .fill(Color(red: 0.08, green: 0.65, blue: 0.42))
+                                    .fill(ZenitBrand.orange)
                                     .frame(width: 8, height: 8)
                                     .accessibilityLabel("Respuestas sin leer")
                             }
@@ -3536,7 +3598,7 @@ private struct MessageBubble: View {
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(mine ? AnyShapeStyle(ZenitBrand.tealSoft) : AnyShapeStyle(.thinMaterial))
+            .background(mine ? AnyShapeStyle(ZenitBrand.accentSoft) : AnyShapeStyle(.thinMaterial))
             .clipShape(Capsule())
             .overlay {
                 if mine {
@@ -3563,11 +3625,10 @@ private struct MessageBubble: View {
 
     private var authorColor: Color {
         let colors: [Color] = [
-            Color(zenitLight: 0x1273BA, dark: 0x5FA8E8),
-            Color(zenitLight: 0xA13394, dark: 0xC678C0),
-            Color(zenitLight: 0xD6522E, dark: 0xF08A66),
-            Color(zenitLight: 0x1A8C61, dark: 0x4FC38F),
-            Color(zenitLight: 0xB86B0D, dark: 0xE5A04A)
+            ZenitBrand.ink,
+            ZenitBrand.accent,
+            Color(zenitLight: 0x7C381B, dark: 0xFFBA85),
+            Color(zenitLight: 0x5A524C, dark: 0xD6C6B9)
         ]
         let value = message.userId.unicodeScalars.reduce(0) { $0 + Int($1.value) }
         return colors[value % colors.count]
@@ -3814,7 +3875,7 @@ struct ReceiptTicks: View {
     let receipt: MessageReceipt
 
     private var color: Color {
-        receipt == .readByAll ? Color(red: 0.20, green: 0.55, blue: 0.97) : .secondary
+        receipt == .readByAll ? ZenitBrand.accent : .secondary
     }
 
     var body: some View {
@@ -3843,6 +3904,7 @@ private struct MessageActionOverlay: View {
     let isMine: Bool
     let isPinned: Bool
     let onDismiss: () -> Void
+    let onTools: () -> Void
     let onReply: () -> Void
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -3919,6 +3981,8 @@ private struct MessageActionOverlay: View {
                                 MessageActionRow(title: "Eliminar", systemImage: "trash", tint: .red, action: onDelete)
                             }
                         } else {
+                            MessageActionRow(title: "Guardar, recordar o asignar", systemImage: "tray.full", action: onTools)
+                            Divider()
                             MessageActionRow(title: "Responder", systemImage: "arrowshape.turn.up.left", action: onReply)
                             Divider().padding(.leading, 16)
                             MessageActionRow(title: "Responder en thread", systemImage: "bubble.left.and.bubble.right", action: onThread)
@@ -4125,9 +4189,9 @@ struct ChannelLogoView: View {
     private var fallback: some View {
         ZStack {
             RoundedRectangle(cornerRadius: min(10, size * 0.24), style: .continuous)
-                .fill(channel.tint.gradient)
+                .fill(channel.tint)
             Image(systemName: channel.symbolName)
-                .foregroundStyle(.white)
+                .foregroundStyle(channel.isVoice || channel.visibility == .private ? Color.white : ZenitBrand.orange)
                 .font(.system(size: max(13, size * 0.4), weight: .semibold))
         }
     }
@@ -4390,8 +4454,6 @@ private struct IndexThreadRow: View {
     let item: ChannelThreadItem
     let isUnread: Bool
 
-    private static let unreadGreen = Color(red: 0.08, green: 0.65, blue: 0.42)
-
     private var title: String {
         let content = item.summary.root.content.trimmingCharacters(in: .whitespacesAndNewlines)
         if !content.isEmpty { return content }
@@ -4437,14 +4499,14 @@ private struct IndexThreadRow: View {
             VStack(alignment: .trailing, spacing: 6) {
                 Text(CoreFormat.relativeTime(item.summary.lastReplyAt))
                     .font(.caption2)
-                    .foregroundStyle(isUnread ? Self.unreadGreen : .secondary)
+                    .foregroundStyle(isUnread ? ZenitBrand.accent : .secondary)
                 if isUnread {
                     Text("Nuevo")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ZenitBrand.onOrange)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Self.unreadGreen)
+                        .background(ZenitBrand.orange)
                         .clipShape(Capsule())
                 }
             }
@@ -4501,10 +4563,10 @@ private struct ThreadSummaryRow: View {
                     if isUnread {
                         Text("Nuevo")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(ZenitBrand.onOrange)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color(red: 0.08, green: 0.65, blue: 0.42))
+                            .background(ZenitBrand.orange)
                             .clipShape(Capsule())
                     }
                 }
@@ -4512,7 +4574,7 @@ private struct ThreadSummaryRow: View {
 
             if isUnread {
                 Circle()
-                    .fill(Color(red: 0.08, green: 0.65, blue: 0.42))
+                    .fill(ZenitBrand.orange)
                     .frame(width: 10, height: 10)
                     .padding(.top, 6)
                     .accessibilityLabel("Respuestas sin leer")
@@ -4607,9 +4669,9 @@ private struct ComposerView: View {
     private var micButton: some View {
         Image(systemName: "mic.fill")
             .font(.body.weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(isHoldingMic ? Color.white : ZenitBrand.onOrange)
             .frame(width: 44, height: 44)
-            .background(isHoldingMic ? (micWillCancel ? Color.secondary : Color.red) : Color(red: 0.08, green: 0.65, blue: 0.42))
+            .background(isHoldingMic ? (micWillCancel ? Color.secondary : Color.red) : ZenitBrand.orange)
             .clipShape(Circle())
             .scaleEffect(isHoldingMic ? 1.35 : 1)
             .offset(x: isHoldingMic ? micDragOffset : 0)
@@ -4791,7 +4853,7 @@ private struct ComposerView: View {
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 8)
-                .background(ZenitBrand.tealSoft)
+                .background(ZenitBrand.accentSoft)
             }
 
             if let replyTarget = state.replyTarget {
@@ -4825,7 +4887,7 @@ private struct ComposerView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
                 .fixedSize(horizontal: false, vertical: true)
-                .background(ZenitBrand.tealSoft)
+                .background(ZenitBrand.accentSoft)
             }
 
             if !state.attachments.isEmpty || isLoadingPhotos || attachmentError != nil {
@@ -4907,9 +4969,9 @@ private struct ComposerView: View {
                     Button(action: send) {
                         Image(systemName: "paperplane.fill")
                             .font(.body.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(ZenitBrand.onOrange)
                             .frame(width: 44, height: 44)
-                            .background(Color(red: 0.08, green: 0.65, blue: 0.42))
+                            .background(ZenitBrand.orange)
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -6011,7 +6073,7 @@ struct ChannelSettingsView: View {
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(ZenitBrand.tealSoft)
+                            .background(ZenitBrand.accentSoft)
                             .foregroundStyle(ZenitBrand.accent)
                             .clipShape(Capsule())
                     }
@@ -6462,7 +6524,7 @@ private struct NotificationSettingsView: View {
                         Toggle(isOn: isOn(category)) {
                             Label(category.title, systemImage: category.systemImage)
                         }
-                        .tint(ZenitBrand.accentFill)
+                        .tint(ZenitBrand.orange)
                     }
                 } header: {
                     Text("Solo de")
@@ -6639,7 +6701,7 @@ struct AvatarView: View {
             image.resizable().scaledToFill()
         } placeholder: {
             Circle()
-                .fill(ZenitBrand.accentFill.gradient)
+                .fill(ZenitBrand.charcoal)
                 .overlay {
                     Text(CoreFormat.initials(name))
                         .font(.caption2.weight(.bold))
@@ -6658,7 +6720,7 @@ struct CountBadge: View {
     var body: some View {
         Text(text)
             .font(.caption2.weight(.bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(color == ZenitBrand.orange ? ZenitBrand.onOrange : Color.white)
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
             .background(color)
