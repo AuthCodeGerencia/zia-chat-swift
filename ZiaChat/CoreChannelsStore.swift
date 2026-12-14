@@ -257,6 +257,10 @@ final class CoreChannelsStore {
 #if DEBUG
     static func preview() -> CoreChannelsStore {
         let store = CoreChannelsStore(configuration: CoreConfigurationStore.load())
+        store.internalCompanies = [
+            CoreInternalCompany(id: 1, name: "HN AUTHCODE"),
+            CoreInternalCompany(id: 2, name: "HN IOBOT"),
+        ]
         store.channels = CorePreviewData.channels
         store.messages = CorePreviewData.messages
         store.selectedChannelId = store.channels.first?.id
@@ -265,6 +269,10 @@ final class CoreChannelsStore {
 
     static func demo() -> CoreChannelsStore {
         let store = CoreChannelsStore(configuration: CorePreviewData.configuration)
+        store.internalCompanies = [
+            CoreInternalCompany(id: 1, name: "HN AUTHCODE"),
+            CoreInternalCompany(id: 2, name: "HN IOBOT"),
+        ]
         store.channels = CorePreviewData.channels
         store.directMessages = CorePreviewData.directMessages
         store.channelPreviews = CorePreviewData.channelPreviews
@@ -495,6 +503,7 @@ final class CoreChannelsStore {
 
     func signOut() {
         ZiaMailbox.shared.clearSession()
+        internalCompanies = []
         DiagnosticsReporter.shared.breadcrumb("Cierre de sesión")
         refreshTask?.cancel()
         refreshTask = nil
@@ -1881,9 +1890,12 @@ final class CoreChannelsStore {
         do {
             let activeConfiguration = try await ensureFreshSession()
             let client = try ConvexCoreClient(configuration: activeConfiguration)
-            internalCompanies = try await client.listInternalCompanies()
+            let companies = try await client.listInternalCompanies()
+            guard configuration.userId == activeConfiguration.userId,
+                  configuration.empresaId == activeConfiguration.empresaId, !Task.isCancelled else { return }
+            internalCompanies = companies
         } catch {
-            internalCompanies = []
+            // Keep the current company's logos available during a reconnect.
         }
     }
 

@@ -3,6 +3,10 @@ import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
 
+private extension EnvironmentValues {
+    @Entry var ziaUnits: [Int: CoreInternalCompany] = [:]
+}
+
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     // `@State` evalúa su valor inicial en CADA `ContentView.init()`, no solo
@@ -21,7 +25,17 @@ struct ContentView: View {
     @State private var pushNavigationTask: Task<Void, Never>?
     @State private var lastScenePhase: ScenePhase?
 
-    var body: some View {
+    private var unitsById: [Int: CoreInternalCompany] {
+        store.internalCompanies.reduce(into: [:]) { logos, unit in
+            logos[unit.id] = unit
+        }
+    }
+
+    private var sessionKey: String {
+        store.configuration.userId + "-" + String(store.configuration.empresaId ?? 0)
+    }
+
+    private var navigationContent: some View {
         Group {
             if store.configuration.isUsable {
                 NavigationStack(path: $navigationPath) {
@@ -53,6 +67,10 @@ struct ContentView: View {
                         }
                     }
                 }
+                .environment(\.ziaUnits, unitsById)
+                .task(id: sessionKey) {
+                    await store.loadInternalCompanies()
+                }
                 .onChange(of: navigationPath) { _, path in
                     if path.isEmpty {
                         store.closeActiveConversation()
@@ -62,6 +80,10 @@ struct ContentView: View {
                 LoginView(store: store, showingSettings: $showingSettings)
             }
         }
+    }
+
+    var body: some View {
+        navigationContent
         .task(id: store.configuration.userId + (scenePhase == .active ? ":active" : ":idle")) {
             guard scenePhase == .active, !CoreChannelsStore.isDemo, store.configuration.isUsable else { return }
             while !Task.isCancelled {
@@ -542,6 +564,7 @@ private struct ChannelListView: View {
     @State private var showingNotificationSettings = false
     @State private var selectedThreadItem: ChannelThreadItem?
     private let threadReads = ThreadReadTracker.shared
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -631,7 +654,14 @@ private struct ChannelListView: View {
         .sheet(item: $selectedThreadItem) { item in
             ThreadView(store: store, channel: item.channel, root: item.summary.root)
         }
-        .safeAreaInset(edge: .top, spacing: 0) { channelSearchBar }
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                chatsHeader
+                channelSearchBar
+            }
+            .background(ZenitBrand.surface)
+        }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: searchText) { _, newValue in
             store.updateChannelSearch(newValue)
@@ -650,32 +680,6 @@ private struct ChannelListView: View {
                 showNewDM = false
                 store.selectedChannelId = channel.id
                 navigationPath = [channel.id]
-            }
-        }
-        .navigationTitle("ZiaChat")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color("LaunchBackground"), for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Image("ZiaLogoOnDark")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 49, height: 38)
-                    .accessibilityLabel("Zia Chat")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showingNewChannel = true
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .foregroundStyle(ZenitBrand.onOrange)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ZenitBrand.orange)
-                .disabled(!store.configuration.isUsable)
-                .accessibilityLabel("Nuevo canal")
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -709,14 +713,40 @@ private struct ChannelListView: View {
         }
     }
 
+    private var chatsHeader: some View {
+        HStack(spacing: 12) {
+            Image(colorScheme == .dark ? "ZiaLogoOnDark" : "ZiaLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 56, height: 44, alignment: .leading)
+                .accessibilityLabel("Zia, chats")
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button {
+                showingNewChannel = true
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(ZenitBrand.onOrange)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(ZenitBrand.orange, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.configuration.isUsable)
+            .accessibilityLabel("Nuevo canal")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+    }
+
     private var channelSearchBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.white.opacity(0.75))
-                TextField("Buscar palabras clave en canales", text: $searchText,
-                          prompt: Text("Buscar palabras clave en canales").foregroundStyle(.white.opacity(0.72)))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.secondary)
+                TextField("Buscar canales y mensajes", text: $searchText,
+                          prompt: Text("Buscar canales y mensajes").foregroundStyle(ZenitBrand.ink.opacity(0.62)))
+                    .foregroundStyle(.primary)
                     .tint(ZenitBrand.orange)
                     .focused($searchFocused)
                     .autocorrectionDisabled()
@@ -725,7 +755,7 @@ private struct ChannelListView: View {
                 if !searchText.isEmpty {
                     Button { searchText = "" } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(.secondary)
                             .frame(width: 32, height: 44)
                     }
                     .accessibilityLabel("Borrar búsqueda")
@@ -733,7 +763,7 @@ private struct ChannelListView: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background(ZenitBrand.charcoal, in: Capsule())
+            .background(ZenitBrand.surfaceMuted, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             if searchFocused {
                 Button("Cancelar") {
                     searchText = ""
@@ -745,7 +775,6 @@ private struct ChannelListView: View {
         .font(.subheadline)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Color("LaunchBackground"))
     }
 
     private func makeSnapshot() -> ChannelListSnapshot {
@@ -833,8 +862,8 @@ private struct ChannelListView: View {
 
     private func filterChip(_ filter: ChannelListFilter, snapshot: ChannelListSnapshot) -> some View {
         let isSelected = activeFilter == filter
-        let chipBackground: Color = isSelected ? ZenitBrand.orange : ZenitBrand.surfaceMuted
-        let chipForeground: Color = isSelected ? ZenitBrand.onOrange : .primary
+        let chipBackground: Color = isSelected ? ZenitBrand.accentSoft : ZenitBrand.surfaceMuted
+        let chipForeground: Color = isSelected ? ZenitBrand.accent : .primary
         let badgeCount: Int = switch filter {
         case .noLeidos: snapshot.totalUnreadCount
         case .canales: snapshot.channelsUnreadCount
@@ -857,10 +886,10 @@ private struct ChannelListView: View {
                 if badgeCount > 0 {
                     Text(CoreFormat.badgeCount(badgeCount))
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(isSelected ? ZenitBrand.orange : ZenitBrand.onOrange)
+                        .foregroundStyle(ZenitBrand.onOrange)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(isSelected ? ZenitBrand.onOrange : ZenitBrand.orange)
+                        .background(ZenitBrand.orange)
                         .clipShape(Capsule())
                 }
             }
@@ -4138,28 +4167,62 @@ struct ChannelLogoView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var decoded: UIImage?
 
+    @Environment(\.ziaUnits) private var units
+
     private var rawIcon: String? { channel.metadata?.iconImage }
+    private var unit: CoreInternalCompany? {
+        guard !channel.isDirectMessage, let id = channel.metadata?.businessUnitId else { return nil }
+        return units[id]
+    }
 
     private var dataIcon: UIImage? {
         decoded ?? ChannelIconDecoder.cached(channelId: channel.id, rawValue: rawIcon, size: size, scale: displayScale)
     }
 
+    private func logo(_ image: Image) -> some View {
+        image.resizable().scaledToFit()
+            .frame(width: size, height: size)
+            .background(Color.white)
+    }
+
+    @ViewBuilder private var unitFallback: some View {
+        if let unit, let asset = CoreInternalCompany.bundledLogo(for: unit.name) {
+            logo(Image(asset))
+        } else {
+            fallback
+        }
+    }
+
+    @ViewBuilder private var alternateLogo: some View {
+        if let asset = CoreInternalCompany.bundledLogo(for: channel.name), !channel.isDirectMessage {
+            logo(Image(asset))
+        } else if let url = unit?.logoURL, url != ChannelIconDecoder.remoteURL(from: rawIcon) {
+            RemoteImage(url: url, targetSize: CGSize(width: size, height: size)) { image in
+                logo(image)
+            } placeholder: {
+                fallback
+            } failure: {
+                unitFallback
+            }
+        } else {
+            unitFallback
+        }
+    }
+
     var body: some View {
         Group {
             if let image = dataIcon {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
+                logo(Image(uiImage: image))
             } else if let url = ChannelIconDecoder.remoteURL(from: rawIcon) {
                 RemoteImage(url: url, targetSize: CGSize(width: size, height: size)) { image in
-                    image
-                        .resizable()
-                        .scaledToFill()
+                    logo(image)
                 } placeholder: {
                     fallback
+                } failure: {
+                    alternateLogo
                 }
             } else {
-                fallback
+                alternateLogo
             }
         }
         .frame(width: size, height: size)
@@ -4189,9 +4252,9 @@ struct ChannelLogoView: View {
     private var fallback: some View {
         ZStack {
             RoundedRectangle(cornerRadius: min(10, size * 0.24), style: .continuous)
-                .fill(channel.tint)
+                .fill(channel.isVoice ? ZenitBrand.accentSoft : ZenitBrand.surfaceMuted)
             Image(systemName: channel.symbolName)
-                .foregroundStyle(channel.isVoice || channel.visibility == .private ? Color.white : ZenitBrand.orange)
+                .foregroundStyle(channel.isVoice ? ZenitBrand.accent : Color.secondary)
                 .font(.system(size: max(13, size * 0.4), weight: .semibold))
         }
     }

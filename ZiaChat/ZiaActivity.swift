@@ -164,6 +164,7 @@ struct ZiaActivity: View {
   @State private var busy = false
   @AppStorage("zia.compact") private var compact = false
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
   private var mailbox: ZiaMailbox { .shared }
   private var people: [CoreUserLite] { store.mentionableUsers }
   private var localChats: [CoreChannel] { store.channels + store.directMessages.map(\.chatTarget) }
@@ -230,8 +231,8 @@ struct ZiaActivity: View {
 
   private func metric(_ number: Int, _ label: String) -> some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(String(number)).font(.title2.bold().monospacedDigit()).foregroundStyle(ZenitBrand.orange)
-      Text(label).font(.caption.weight(.medium)).foregroundStyle(.white)
+      Text(String(number)).font(.title2.bold().monospacedDigit()).foregroundStyle(ZenitBrand.accent)
+      Text(label).font(.caption.weight(.medium)).foregroundStyle(.primary)
     }
     .accessibilityElement(children: .combine)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -239,7 +240,7 @@ struct ZiaActivity: View {
 
   private var overview: some View {
     HStack(spacing: 10) {
-      Image("ZiaLogoOnDark").resizable().scaledToFit().frame(width: 50, height: 45)
+      Image(colorScheme == .dark ? "ZiaLogoOnDark" : "ZiaLogo").resizable().scaledToFit().frame(width: 50, height: 45)
         .accessibilityHidden(true)
       Spacer(minLength: 2)
       metric(localChats.filter { $0.unreadCount > 0 || $0.mentionCount > 0 }.count, "Sin leer")
@@ -252,7 +253,7 @@ struct ZiaActivity: View {
       }.buttonStyle(.plain)
     }
     .padding(.vertical, 4)
-    .listRowBackground(ZenitBrand.onOrange)
+    .listRowBackground(ZenitBrand.surface)
   }
 
   private func load() async throws {

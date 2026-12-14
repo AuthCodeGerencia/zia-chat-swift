@@ -33,6 +33,7 @@ enum CorePreviewData {
             name: "general",
             slug: "general",
             description: "Anuncios y coordinación de todo el equipo",
+            metadata: CoreChannelMetadata(businessUnitId: 1),
             conversationId: generalConversationId,
             unreadCount: 4
         ),
@@ -43,6 +44,7 @@ enum CorePreviewData {
             slug: "producto",
             description: "Decisiones de producto y seguimiento",
             visibility: .private,
+            metadata: CoreChannelMetadata(businessUnitId: 2),
             conversationId: productoConversationId,
             unreadCount: 2,
             mentionCount: 1

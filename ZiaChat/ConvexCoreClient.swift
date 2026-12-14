@@ -151,7 +151,7 @@ actor ConvexCoreClient {
     func listInternalCompanies() async throws -> [CoreInternalCompany] {
         guard let empresaId = configuration.empresaId else { return [] }
         let rows: [ConvexBusinessUnitDTO] = try await query("businessUnits:list", ["empresaId": empresaId])
-        return rows.compactMap(\.coreInternalCompany)
+        return rows.compactMap { $0.company(base: configuration.supabaseURL) }
     }
 
     func listStickers() async throws -> [CoreSticker] {
@@ -951,9 +951,32 @@ private nonisolated struct ConvexBusinessUnitDTO: Decodable {
     var legacyId: Int?
     var name: String
 
-    var coreInternalCompany: CoreInternalCompany? {
+    var avatar: String?
+    var invoiceAvatar: String?
+    var quoteRequestAvatar: String?
+    var receiptAvatar: String?
+
+    func company(base: String) -> CoreInternalCompany? {
         guard let legacyId else { return nil }
-        return CoreInternalCompany(id: legacyId, name: name)
+        let logos = [avatar, invoiceAvatar, quoteRequestAvatar, receiptAvatar]
+        let url = logos.compactMap { Self.logo($0, base: base) }.first
+        return CoreInternalCompany(id: legacyId, name: name, logoURL: url)
+    }
+
+    private static func logo(_ raw: String?, base: String) -> URL? {
+        guard var path = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else { return nil }
+        guard !path.hasPrefix("//"), !["null", "undefined"].contains(path.lowercased()) else { return nil }
+        if let url = URL(string: path), let scheme = url.scheme {
+            return ["https", "http"].contains(scheme.lowercased()) ? url : nil
+        }
+        path = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        for prefix in ["storage/v1/object/public/", "avatars/", "empresas/"] where path.hasPrefix(prefix) {
+            path.removeFirst(prefix.count)
+        }
+        guard let file = path.removingPercentEncoding, !file.isEmpty,
+              !file.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) else { return nil }
+        return URL(string: base)?.appendingPathComponent("storage/v1/object/public/avatars/empresas")
+            .appendingPathComponent(file)
     }
 }
 

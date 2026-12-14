@@ -1,0 +1,10 @@
+<svg width="520" height="140" viewBox="0 0 520 140" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <g fill="#D8FF45">
+    <path d="M22 20h54v22H44a22 22 0 0 0-22 22V20Z"/>
+    <path d="M90 20h54v44a22 22 0 0 0-22-22H90V20Z"/>
+    <path d="M22 76a22 22 0 0 0 22 22h32v22H22V76Z"/>
+    <path d="M122 98a22 22 0 0 0 22-22v44H90V98h32Z"/>
+    <rect x="52" y="52" width="62" height="36" rx="8"/>
+  </g>
+  <text x="180" y="93" fill="#172936" font-family="Arial Black, Arial, sans-serif" font-size="76" font-weight="900" letter-spacing="-2">iOPAY</text>
+</svg>

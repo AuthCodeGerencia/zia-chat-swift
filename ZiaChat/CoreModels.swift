@@ -138,6 +138,23 @@ struct CoreChannelMemberRole: Codable, Hashable {
 struct CoreInternalCompany: Identifiable, Codable, Hashable {
     var id: Int
     var name: String
+    var logoURL: URL? = nil
+
+    static func bundledLogo(for name: String) -> String? {
+        let regions: Set<String> = ["GT", "HN", "SV", "NI", "PA", "MX", "CR"]
+        let words = name.uppercased().split { $0.isWhitespace || $0 == "-" || $0 == "_" }.map(String.init)
+        let brand = words.dropFirst(regions.contains(words.first ?? "") ? 1 : 0)
+            .dropLast(regions.contains(words.last ?? "") ? 1 : 0).joined(separator: " ")
+        switch brand {
+        case "AUTHCODE", "AUTHCODE TECHNOLOGIES": return "UnitAuthCode"
+        case "IOBOT": return "UnitIOBot"
+        case "IODELIVERY": return "UnitIODelivery"
+        case "IOPAY": return "UnitIOPay"
+        case "IOPOS": return "UnitIOPos"
+        case "AGENCIA DEVIO", "DEVIO": return words.contains("GT") ? "UnitDevioGT" : "UnitDevio"
+        default: return nil
+        }
+    }
 }
 
 /// Mensaje directo (conversación type='dm' de la web). `id` = conversation id.
@@ -292,7 +309,7 @@ struct CoreChannel: Identifiable, Codable, Hashable {
     }
 
     var subtitle: String {
-        if isVoice { return "Voice channel" }
+        if isVoice { return "Canal de voz" }
         return descriptionText
     }
 
