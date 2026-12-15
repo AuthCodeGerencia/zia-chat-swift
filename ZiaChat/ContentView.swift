@@ -1779,13 +1779,7 @@ private struct ChatDetailView: View {
     private let threadReads = ThreadReadTracker.shared
     @FocusState private var isComposerFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isNearBottom = true
-    @State private var unseenCount = 0
-    /// Fila alineada con el borde superior; el scroll view la mantiene en su
-    /// sitio cuando se antepone una página anterior.
-    @State private var anchoredMessageId: String?
-    @State private var scrollPhase: ScrollPhase = .idle
-    private let bottomID = "chat-bottom-anchor"
+    @State private var scroll = ChatScrollState()
 
     var messages: [CoreMessage] {
         store.messages[channel.conversationId ?? ""] ?? []
@@ -2122,56 +2116,30 @@ private struct ChatDetailView: View {
     }
 
     private var messagesArea: some View {
-        ScrollViewReader { proxy in
-            messagesScroll
-                .onScrollGeometryChange(for: ChatScrollMetrics.self) { geometry in
-                    ChatScrollMetrics(geometry)
-                } action: { previous, metrics in
-                    // Teclado o panel: el área visible se encoge; si estaba al
-                    // final, sigue al final.
-                    if previous.isNearBottom, metrics.visibleHeight < previous.visibleHeight - 1 {
-                        scrollToBottom(proxy: proxy, animated: true)
-                    }
-                    let nearBottom = metrics.isNearBottom
-                    guard nearBottom != isNearBottom else { return }
-                    isNearBottom = nearBottom
-                    if nearBottom {
-                        unseenCount = 0
-                    }
+        messagesScroll
+            .modifier(ChatScrollBehavior(
+                scroll: $scroll,
+                conversationId: channel.conversationId ?? channel.id,
+                messages: messages,
+                currentUserId: store.configuration.userId
+            ))
+            .overlay(alignment: .bottomTrailing) {
+                if scroll.unseenCount > 0 {
+                    newMessagesPill
                 }
-                .onChange(of: messages.first?.id) { _, _ in
-                    // Si la conversación cabía en pantalla (o el usuario
-                    // estaba al final), lo que se conserva es el final.
-                    if isNearBottom {
-                        scrollToBottom(proxy: proxy, animated: false)
-                    }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if unseenCount > 0 {
-                        newMessagesPill(proxy: proxy)
-                    }
-                }
-                .animation(.snappy, value: unseenCount > 0)
-                .onChange(of: messages.last?.id) { previousId, _ in
-                    handleLatestMessageChange(previousId: previousId, proxy: proxy)
-                }
-                .onChange(of: pendingJumpId) { _, target in
-                    guard let target else { return }
-                    Task {
-                        await jumpToMessage(target, proxy: proxy)
-                    }
-                }
-                .task(id: channel.id) {
-                    unseenCount = 0
-                    anchoredMessageId = nil
-                    await store.open(channel)
-                    async let pinsLoad: Void = store.loadMessagePins(for: channel)
-                    async let pollsLoad: Void = store.loadPolls(for: channel)
-                    async let threadsLoad: Void = store.loadChannelThreads(for: channel)
-                    _ = await (pinsLoad, pollsLoad, threadsLoad)
-                    scrollToBottom(proxy: proxy, animated: false)
-                }
-        }
+            }
+            .animation(.snappy, value: scroll.unseenCount > 0)
+            .onChange(of: pendingJumpId) { _, target in
+                guard let target else { return }
+                Task { await jumpToMessage(target) }
+            }
+            .task(id: channel.id) {
+                await store.open(channel)
+                async let pinsLoad: Void = store.loadMessagePins(for: channel)
+                async let pollsLoad: Void = store.loadPolls(for: channel)
+                async let threadsLoad: Void = store.loadChannelThreads(for: channel)
+                _ = await (pinsLoad, pollsLoad, threadsLoad)
+            }
     }
 
     private var messagesScroll: some View {
@@ -2210,20 +2178,11 @@ private struct ChatDetailView: View {
                         .frame(maxWidth: .infinity)
                         .padding()
                 }
-
-                Color.clear
-                    .frame(height: 1)
-                    .id(bottomID)
             }
             .scrollTargetLayout()
             .padding(.horizontal)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .defaultScrollAnchor(.bottom)
-        .scrollPosition(id: $anchoredMessageId, anchor: .top)
-        .onScrollPhaseChange { _, phase in
-            scrollPhase = phase
         }
         .scrollDismissesKeyboard(.interactively)
         .contentShape(Rectangle())
@@ -2277,7 +2236,7 @@ private struct ChatDetailView: View {
         }
     }
 
-    /// Pide la página anterior; `scrollPosition(id:)` conserva la fila
+    /// Pide la página anterior. `scrollPosition` conserva la fila
     /// superior visible cuando las filas nuevas se insertan por encima, pero
     /// solo con el scroll quieto (un arrastre en curso impone su propio
     /// desplazamiento), así que la página se aplica al soltar.
@@ -2294,7 +2253,7 @@ private struct ChatDetailView: View {
 
     private func waitForScrollIdle() async {
         let deadline = ContinuousClock.now + .seconds(4)
-        while scrollPhase != .idle, ContinuousClock.now < deadline {
+        while scroll.phase != .idle, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
@@ -2359,11 +2318,11 @@ private struct ChatDetailView: View {
         .equatable()
     }
 
-    private func newMessagesPill(proxy: ScrollViewProxy) -> some View {
-        Button {
+    private var newMessagesPill: some View {
+        let unseenCount = scroll.unseenCount
+        return Button {
             Haptics.tap()
-            unseenCount = 0
-            scrollToBottom(proxy: proxy, animated: true)
+            withAnimation(reduceMotion ? nil : .snappy) { scroll.showLatest() }
         } label: {
             HStack(spacing: 6) {
                 Text(unseenCount == 1 ? "1 nuevo" : "\(unseenCount) nuevos")
@@ -2383,32 +2342,6 @@ private struct ChatDetailView: View {
         .padding(.bottom, 12)
         .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
         .accessibilityLabel("\(unseenCount) mensajes nuevos, ir al final")
-    }
-
-    /// Desplaza al final solo si el usuario ya estaba ahí o el mensaje es
-    /// propio; si está leyendo historial, cuenta el mensaje para la píldora.
-    private func handleLatestMessageChange(previousId: String?, proxy: ScrollViewProxy) {
-        guard let latest = messages.last else { return }
-        let isMine = latest.userId == store.configuration.userId
-        let prefix = CoreChannelsStore.optimisticMessageIdPrefix
-        // El envío propio cambia de id al confirmarlo el servidor; ese
-        // reemplazo no debe volver a desplazar la lista.
-        if isMine, previousId?.hasPrefix(prefix) == true, !latest.id.hasPrefix(prefix) {
-            return
-        }
-        if isMine || isNearBottom {
-            scrollToBottom(proxy: proxy, animated: true)
-            return
-        }
-        // Una página puede traer varios mensajes a la vez; si el último
-        // cambió por un borrado, la lista se encogió y no hay nada nuevo.
-        if let previousId, let index = messages.lastIndex(where: { $0.id == previousId }) {
-            let added = messages.count - index - 1
-            guard added > 0 else { return }
-            unseenCount += added
-        } else {
-            unseenCount += 1
-        }
     }
 
     @ViewBuilder
@@ -2570,7 +2503,7 @@ private struct ChatDetailView: View {
     }
 
     /// Carga páginas antiguas hasta encontrar el mensaje y salta a él resaltándolo.
-    private func jumpToMessage(_ messageId: String, proxy: ScrollViewProxy) async {
+    private func jumpToMessage(_ messageId: String) async {
         guard let conversationId = channel.conversationId else {
             pendingJumpId = nil
             return
@@ -2589,7 +2522,7 @@ private struct ChatDetailView: View {
         }
         highlightedMessageId = messageId
         withAnimation(.snappy) {
-            proxy.scrollTo(messageId, anchor: .center)
+            scroll.reveal(messageId)
         }
         try? await Task.sleep(for: .seconds(2.5))
         if highlightedMessageId == messageId {
@@ -2613,17 +2546,6 @@ private struct ChatDetailView: View {
         }
         store.selectedChannelId = directChannel.id
         navigationPath = [directChannel.id]
-    }
-
-    private func scrollToBottom(proxy: ScrollViewProxy, animated: Bool) {
-        guard !messages.isEmpty else { return }
-        if animated {
-            withAnimation(.snappy) {
-                proxy.scrollTo(bottomID, anchor: .bottom)
-            }
-        } else {
-            proxy.scrollTo(bottomID, anchor: .bottom)
-        }
     }
 }
 
@@ -4268,7 +4190,7 @@ private struct ThreadView: View {
 
     @State private var composerState = ComposerState()
     @FocusState private var isFocused: Bool
-    private let bottomID = "thread-bottom"
+    @State private var scroll = ChatScrollState()
 
     private var replies: [CoreMessage] {
         store.threadReplies[root.id] ?? []
@@ -4279,50 +4201,48 @@ private struct ThreadView: View {
         let currentUserName = store.configuration.displayName
         return NavigationStack {
             VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            ThreadMessageRow(
-                                message: root,
-                                isRoot: true,
-                                mentionableUsers: members,
-                                currentUserName: currentUserName
-                            )
-                            .equatable()
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ThreadMessageRow(
+                            message: root,
+                            isRoot: true,
+                            mentionableUsers: members,
+                            currentUserName: currentUserName
+                        )
+                        .equatable()
 
-                            if store.isLoadingThread[root.id] == true {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity)
-                                    .padding()
-                            } else if replies.isEmpty {
-                                Text("Be the first to reply in this thread.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 28)
-                            } else {
-                                ForEach(replies) { reply in
-                                    ThreadMessageRow(
-                                        message: reply,
-                                        isRoot: false,
-                                        mentionableUsers: members,
-                                        currentUserName: currentUserName,
-                                        onRetry: { Task { await store.retrySend(messageId: reply.id) } }
-                                    )
-                                    .equatable()
-                                }
+                        if store.isLoadingThread[root.id] == true {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                        } else if replies.isEmpty {
+                            Text("Be the first to reply in this thread.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 28)
+                        } else {
+                            ForEach(replies) { reply in
+                                ThreadMessageRow(
+                                    message: reply,
+                                    isRoot: false,
+                                    mentionableUsers: members,
+                                    currentUserName: currentUserName,
+                                    onRetry: { Task { await store.retrySend(messageId: reply.id) } }
+                                )
+                                .equatable()
                             }
-
-                            Color.clear.frame(height: 1).id(bottomID)
-                        }
-                        .padding()
-                    }
-                    .onChange(of: replies.last?.id) { _, _ in
-                        withAnimation(.snappy) {
-                            proxy.scrollTo(bottomID, anchor: .bottom)
                         }
                     }
+                    .scrollTargetLayout()
+                    .padding()
                 }
+                .modifier(ChatScrollBehavior(
+                    scroll: $scroll,
+                    conversationId: root.id,
+                    messages: replies,
+                    currentUserId: store.configuration.userId
+                ))
 
                 ComposerView(
                     store: store,
