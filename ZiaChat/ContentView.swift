@@ -156,6 +156,8 @@ struct ContentView: View {
                 return
             }
             _ = try? await store.ensureFreshSession()
+            await store.requireMFAIfNeeded()
+            guard store.configuration.isUsable else { return }
             DiagnosticsReporter.shared.flush(configuration: store.configuration)
             await store.refresh()
             await pushService.requestAuthorizationAndRegister()
@@ -181,6 +183,8 @@ struct ContentView: View {
             }
             if resumedFromBackground {
                 _ = try? await store.ensureFreshSession()
+                await store.requireMFAIfNeeded()
+                guard store.configuration.isUsable else { return }
                 DiagnosticsReporter.shared.flush(configuration: store.configuration)
             }
             // Un refresh de arranque cancelado por un paso a inactive se retoma aquí.
@@ -289,11 +293,19 @@ private struct LoginView: View {
     @Binding var showingSettings: Bool
     @State private var email = ""
     @State private var password = ""
+    @State private var mfaCode = ""
     @FocusState private var focusedField: LoginField?
 
     private enum LoginField {
         case email
         case password
+        case mfaCode
+    }
+
+    private var needsMFA: Bool { store.mfaPendingConfiguration != nil }
+
+    private var canVerifyMFA: Bool {
+        mfaCode.count == 6 && !store.isVerifyingMFA
     }
 
     private var canLogin: Bool {
@@ -320,6 +332,9 @@ private struct LoginView: View {
                                 .frame(maxWidth: 310)
                         }
 
+                        if needsMFA {
+                            mfaCard
+                        } else {
                         VStack(alignment: .leading, spacing: 18) {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text("Bienvenido")
@@ -386,6 +401,7 @@ private struct LoginView: View {
                         .background(ZenitBrand.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                         .shadow(color: Color.black.opacity(0.18), radius: 24, y: 14)
+                        }
                     }
                     .padding(.horizontal, 22)
                     .padding(.top, 34)
@@ -414,6 +430,81 @@ private struct LoginView: View {
         guard canLogin else { return }
         focusedField = nil
         Task { await store.login(email: email, password: password) }
+    }
+
+    /// Paso 2: código de 6 dígitos de Google Authenticator.
+    private var mfaCard: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Verificación en dos pasos")
+                    .font(ZenitFont.font(size: 24, weight: .bold))
+                    .foregroundStyle(ZenitBrand.ink)
+                Text("Abre Google Authenticator y escribe el código de 6 dígitos de tu cuenta de Azank.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            loginField(title: "Código de verificación", systemImage: "key.fill") {
+                TextField("Código", text: $mfaCode, prompt: Text(verbatim: "123456"))
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .font(.title3.monospacedDigit())
+                    .focused($focusedField, equals: .mfaCode)
+                    .onChange(of: mfaCode) { _, value in
+                        let digits = String(value.filter(\.isNumber).prefix(6))
+                        if digits != value { mfaCode = digits }
+                        if digits.count == 6 { verifyMFA() }
+                    }
+            }
+
+            Button(action: verifyMFA) {
+                HStack(spacing: 10) {
+                    if store.isVerifyingMFA {
+                        ProgressView()
+                            .tint(ZenitBrand.accent)
+                    }
+                    Text(store.isVerifyingMFA ? "Verificando..." : "Verificar")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(canVerifyMFA ? ZenitBrand.onOrange : ZenitBrand.accent)
+            .background(canVerifyMFA ? ZenitBrand.orange : ZenitBrand.accentSoft)
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .disabled(!canVerifyMFA)
+
+            if let error = store.lastError {
+                Label(error, systemImage: "exclamationmark.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Color.red.opacity(0.85))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Button("Entrar con otra cuenta") {
+                mfaCode = ""
+                store.cancelMFA()
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .disabled(store.isVerifyingMFA)
+        }
+        .padding(24)
+        .background(ZenitBrand.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .shadow(color: Color.black.opacity(0.18), radius: 24, y: 14)
+        .onAppear { focusedField = .mfaCode }
+    }
+
+    private func verifyMFA() {
+        guard canVerifyMFA else { return }
+        let code = mfaCode
+        Task {
+            await store.verifyMFA(code: code)
+            if store.mfaPendingConfiguration != nil { mfaCode = "" }
+        }
     }
 
     private func loginField<Field: View>(

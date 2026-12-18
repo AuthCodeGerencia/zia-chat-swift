@@ -35,6 +35,11 @@ final class CoreChannelsStore {
     var isSending = false
     var isCreatingChannel = false
     var isLoggingIn = false
+    /// Sesión con la clave puesta a la que le falta el código de Google
+    /// Authenticator (aal1). Mientras exista, el login pide el código.
+    var mfaPendingConfiguration: CoreAppConfiguration?
+    var isVerifyingMFA = false
+    @ObservationIgnored private var mfaPendingProfile: CoreAuthenticatedProfile?
     var isLoadingMessages: [String: Bool] = [:]
     var isLoadingOlderMessages: [String: Bool] = [:]
     var hasOlderMessages: [String: Bool] = [:]
@@ -490,6 +495,13 @@ final class CoreChannelsStore {
 
             let service = try CoreAuthService(configuration: loginConfiguration)
             let result = try await service.login(email: email, password: password)
+            if result.mfaRequired {
+                // Sin guardarla: la app no entra hasta poner el código (verifyMFA).
+                mfaPendingProfile = result.profile
+                mfaPendingConfiguration = result.configuration
+                isLoggingIn = false
+                return
+            }
             save(configuration: result.configuration)
             if let client = try? ConvexCoreClient(configuration: result.configuration) {
                 try? await client.storeCurrentUser(profile: result.profile)
@@ -499,6 +511,54 @@ final class CoreChannelsStore {
             lastError = error.localizedDescription
         }
         isLoggingIn = false
+    }
+
+    /// Sube la sesión pendiente a aal2 con el código del autenticador y entra.
+    func verifyMFA(code: String) async {
+        guard let pending = mfaPendingConfiguration, !isVerifyingMFA else { return }
+        isVerifyingMFA = true
+        lastError = nil
+        defer { isVerifyingMFA = false }
+        do {
+            let service = try CoreAuthService(configuration: pending)
+            let next = try await service.verifyMFA(code: code)
+            let profile = mfaPendingProfile
+            mfaPendingConfiguration = nil
+            mfaPendingProfile = nil
+            DiagnosticsReporter.shared.breadcrumb("Verificación en dos pasos completada")
+            save(configuration: next)
+            if let profile, let client = try? ConvexCoreClient(configuration: next) {
+                try? await client.storeCurrentUser(profile: profile)
+            }
+            await refresh()
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func cancelMFA() {
+        mfaPendingConfiguration = nil
+        mfaPendingProfile = nil
+        lastError = nil
+    }
+
+    /// Sesiones guardadas por versiones sin dos pasos: si la cuenta ya tiene
+    /// autenticador, se pide el código ahora en vez de esperar a que Supabase
+    /// las cierre la próxima vez que la cuenta lo escriba en el portal.
+    func requireMFAIfNeeded() async {
+        guard configuration.isUsable, !Self.isDemo, mfaPendingConfiguration == nil,
+              CoreAuthService.accessTokenAAL(configuration.accessToken) != "aal2" else { return }
+        let current = configuration
+        do {
+            let service = try CoreAuthService(configuration: current)
+            guard try await service.savedSessionNeedsMFA(),
+                  configuration.userId == current.userId else { return }
+            DiagnosticsReporter.shared.breadcrumb("Sesión sin código de dos pasos: se pide el código")
+            signOut()
+            mfaPendingConfiguration = current
+        } catch {
+            // Sin red o Supabase lento: se revisa la próxima vez que vuelva la app.
+        }
     }
 
     func signOut() {
