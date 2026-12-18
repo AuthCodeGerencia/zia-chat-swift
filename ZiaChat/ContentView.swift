@@ -1624,8 +1624,11 @@ private struct ChannelNavigationRow: View {
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
         .listRowBackground(ZenitBrand.surface)
         .contextMenu {
-            Button(action: onSettings) {
-                Label("Configurar canal", systemImage: "gearshape")
+            // Solo owner/admin del canal: el servidor rechaza los cambios del resto.
+            if channel.canManage {
+                Button(action: onSettings) {
+                    Label("Configurar canal", systemImage: "gearshape")
+                }
             }
             Button(action: onToggleFavorite) {
                 Label(
@@ -1669,10 +1672,12 @@ private struct ChannelNavigationRow: View {
                 Label(isMuted ? "Activar" : "Silenciar", systemImage: isMuted ? "bell" : "bell.slash")
             }
             .tint(.indigo)
-            Button(action: onSettings) {
-                Label("Configurar", systemImage: "gearshape.fill")
+            if channel.canManage {
+                Button(action: onSettings) {
+                    Label("Configurar", systemImage: "gearshape.fill")
+                }
+                .tint(ZenitBrand.graphite)
             }
-            .tint(ZenitBrand.graphite)
         }
     }
 }

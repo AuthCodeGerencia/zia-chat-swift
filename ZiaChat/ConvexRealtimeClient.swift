@@ -144,6 +144,7 @@ struct CoreRealtimeChannelDTO: Decodable {
     var unreadCount: Int?
     var mentionCount: Int?
     var currentUserIsMember: Bool?
+    var currentUserCanManage: Bool?
     var lastMessage: CoreRealtimeLastMessageDTO?
 
     init(from decoder: Decoder) throws {
@@ -165,6 +166,7 @@ struct CoreRealtimeChannelDTO: Decodable {
         unreadCount = try container.decodeIfPresent(Int.self, forKey: "unreadCount")
         mentionCount = try container.decodeIfPresent(Int.self, forKey: "mentionCount")
         currentUserIsMember = try container.decodeIfPresent(Bool.self, forKey: "currentUserIsMember")
+        currentUserCanManage = try container.decodeIfPresent(Bool.self, forKey: "currentUserCanManage")
         lastMessage = try container.decodeIfPresent(CoreRealtimeLastMessageDTO.self, forKey: "lastMessage")
     }
 
@@ -193,7 +195,8 @@ struct CoreRealtimeChannelDTO: Decodable {
             lastMessageUserId: lastMessage?.userId,
             lastMessageAuthor: lastMessage?.author,
             currentUserIsMember: currentUserIsMember ?? false,
-            visibleAsSuperAdmin: false
+            visibleAsSuperAdmin: false,
+            currentUserCanManage: currentUserCanManage
         )
     }
 }

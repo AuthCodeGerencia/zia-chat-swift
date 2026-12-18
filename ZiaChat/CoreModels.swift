@@ -218,6 +218,13 @@ struct CoreChannel: Identifiable, Codable, Hashable {
     var lastMessageAuthor: CoreUserLite? = nil
     var currentUserIsMember: Bool
     var visibleAsSuperAdmin: Bool
+    /// Lo calcula el servidor (`canManageChannel`): owner/admin del canal o
+    /// superadmin, nunca cuentas externas. Opcional para que la caché en disco
+    /// anterior a este campo siga cargando; `nil` cuenta como "no".
+    var currentUserCanManage: Bool? = nil
+
+    /// Si el usuario puede editar el canal, sus miembros y su link de invitación.
+    var canManage: Bool { currentUserCanManage == true }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -242,6 +249,7 @@ struct CoreChannel: Identifiable, Codable, Hashable {
         case lastMessageAuthor = "last_message_author"
         case currentUserIsMember = "current_user_is_member"
         case visibleAsSuperAdmin = "visible_as_super_admin"
+        case currentUserCanManage = "current_user_can_manage"
     }
 
     nonisolated init(
@@ -266,7 +274,8 @@ struct CoreChannel: Identifiable, Codable, Hashable {
         lastMessageUserId: String? = nil,
         lastMessageAuthor: CoreUserLite? = nil,
         currentUserIsMember: Bool = true,
-        visibleAsSuperAdmin: Bool = false
+        visibleAsSuperAdmin: Bool = false,
+        currentUserCanManage: Bool? = nil
     ) {
         self.id = id
         self.empresaId = empresaId
@@ -290,6 +299,7 @@ struct CoreChannel: Identifiable, Codable, Hashable {
         self.lastMessageAuthor = lastMessageAuthor
         self.currentUserIsMember = currentUserIsMember
         self.visibleAsSuperAdmin = visibleAsSuperAdmin
+        self.currentUserCanManage = currentUserCanManage
     }
 
     var isVoice: Bool {

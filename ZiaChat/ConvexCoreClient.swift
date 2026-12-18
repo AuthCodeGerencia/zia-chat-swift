@@ -283,7 +283,10 @@ actor ConvexCoreClient {
             visibility: visibility,
             createdBy: configuration.userId,
             metadata: metadata,
-            conversationId: result.conversationId
+            conversationId: result.conversationId,
+            // `channels:create` deja al creador como owner (y solo lo permite
+            // a cuentas internas), así que puede administrarlo.
+            currentUserCanManage: true
         )
     }
 
@@ -854,6 +857,7 @@ private nonisolated struct ConvexChannelDTO: Decodable {
     var unreadCount: Int?
     var mentionCount: Int?
     var currentUserIsMember: Bool?
+    var currentUserCanManage: Bool?
     var lastMessage: ConvexLastMessageDTO?
 
     enum CodingKeys: String, CodingKey {
@@ -874,6 +878,7 @@ private nonisolated struct ConvexChannelDTO: Decodable {
         case unreadCount
         case mentionCount
         case currentUserIsMember
+        case currentUserCanManage
         case lastMessage
     }
 
@@ -902,7 +907,8 @@ private nonisolated struct ConvexChannelDTO: Decodable {
             lastMessageUserId: lastMessage?.userId,
             lastMessageAuthor: lastMessage?.author,
             currentUserIsMember: currentUserIsMember ?? false,
-            visibleAsSuperAdmin: false
+            visibleAsSuperAdmin: false,
+            currentUserCanManage: currentUserCanManage
         )
     }
 }

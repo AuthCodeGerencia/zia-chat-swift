@@ -14,6 +14,10 @@ struct ChannelDetailsSheet: View {
     private var members: [CoreUserLite] { store.members(for: channel) }
     private var pins: [CoreMessagePin] { store.messagePins[conversationId] ?? [] }
     private var isUnread: Bool { channel.unreadCount > 0 || channel.mentionCount > 0 }
+    /// Versión del store por si el permiso cambió desde que se abrió el chat.
+    private var canManage: Bool {
+        (store.channels.first { $0.id == channel.id } ?? channel).canManage
+    }
 
     var body: some View {
         NavigationStack {
@@ -94,7 +98,7 @@ struct ChannelDetailsSheet: View {
                     }
                 }
 
-                if !channel.isDirectMessage {
+                if !channel.isDirectMessage && canManage {
                     Section {
                         Button {
                             showSettings = true

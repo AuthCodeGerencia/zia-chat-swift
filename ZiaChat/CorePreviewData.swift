@@ -35,7 +35,8 @@ enum CorePreviewData {
             description: "Anuncios y coordinación de todo el equipo",
             metadata: CoreChannelMetadata(businessUnitId: 1),
             conversationId: generalConversationId,
-            unreadCount: 4
+            unreadCount: 4,
+            currentUserCanManage: true
         ),
         CoreChannel(
             id: "preview-producto",
@@ -47,7 +48,9 @@ enum CorePreviewData {
             metadata: CoreChannelMetadata(businessUnitId: 2),
             conversationId: productoConversationId,
             unreadCount: 2,
-            mentionCount: 1
+            mentionCount: 1,
+            // Canal donde el usuario demo es miembro sin ser admin.
+            currentUserCanManage: false
         ),
         CoreChannel(
             id: "preview-voice",
@@ -56,7 +59,8 @@ enum CorePreviewData {
             slug: "daily-standup",
             description: "Sala de voz",
             metadata: CoreChannelMetadata(channelType: "voice", iconImage: nil),
-            conversationId: "preview-conversation-voice"
+            conversationId: "preview-conversation-voice",
+            currentUserCanManage: true
         )
     ]
 
