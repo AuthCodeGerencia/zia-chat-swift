@@ -4,6 +4,7 @@ import PencilKit
 import AVKit
 import AVFoundation
 import CoreTransferable
+import OSLog
 
 // MARK: - Models
 
@@ -623,7 +624,12 @@ struct MediaEditorView: View {
         isExporting = true
         let snapshot = items
         let text = caption
+        // Pide tiempo extra al sistema para que la compresión no se corte si
+        // el usuario cambia de app mientras dice "Preparando…".
+        let backgroundTask = ExportBackgroundTask()
+        backgroundTask.begin()
         Task {
+            defer { backgroundTask.end() }
             var attachments: [CorePendingAttachment] = []
             for item in snapshot {
                 do {
@@ -1278,17 +1284,44 @@ private struct PencilCanvasRepresentable: UIViewRepresentable {
 
 // MARK: - Export
 
+/// Tarea en segundo plano mientras se preparan los adjuntos: sin ella, iOS
+/// corta la exportación de video (AVError -11847) al cambiar de app.
+@MainActor
+private final class ExportBackgroundTask {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    func begin() {
+        guard identifier == .invalid else { return }
+        identifier = UIApplication.shared.beginBackgroundTask(withName: "zia.media-export") { [weak self] in
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+
 nonisolated enum MediaExportError: Error, Sendable {
     case tooLarge
-    case exportFailed
+    /// `code` resume el error de AVFoundation (dominio y código, y el error
+    /// subyacente) para poder diagnosticar el video que no se pudo procesar.
+    case exportFailed(code: String?)
+    case interrupted
     case invalidItem
 
     var message: String {
         switch self {
         case .tooLarge:
             return "El archivo supera los 15 MB después de procesarlo. Prueba la calidad comprimida o recorta el video."
-        case .exportFailed:
-            return "No se pudo procesar el video. Intenta de nuevo."
+        case .exportFailed(let code):
+            let base = "No se pudo procesar el video. Intenta de nuevo."
+            guard let code else { return base }
+            return "\(base)\n(Código: \(code))"
+        case .interrupted:
+            return "Se interrumpió la preparación del video al salir de Zia. Vuelve a enviarlo sin cambiar de app."
         case .invalidItem:
             return "El archivo seleccionado no es válido."
         }
@@ -1357,46 +1390,208 @@ nonisolated enum MediaExporter {
         }
 
         let asset = AVURLAsset(url: url)
-        let preset = quality == .hd
-            ? AVAssetExportPresetHighestQuality
-            : AVAssetExportPreset1280x720
+        // De mayor a menor calidad. Se usa la más alta cuyo tamaño estimado
+        // cabe en el límite: con un preset fijo de 720p, un video de cámara
+        // de más de ~16 s ya pasaba de 15 MB.
+        let presets = quality == .hd
+            ? [
+                AVAssetExportPresetHighestQuality,
+                AVAssetExportPreset1920x1080,
+                AVAssetExportPreset1280x720,
+                AVAssetExportPreset960x540,
+                AVAssetExportPreset640x480,
+                AVAssetExportPresetMediumQuality,
+            ]
+            : [
+                AVAssetExportPreset1280x720,
+                AVAssetExportPreset960x540,
+                AVAssetExportPreset640x480,
+                AVAssetExportPresetMediumQuality,
+            ]
         let start = CMTime(seconds: max(trimStart, 0), preferredTimescale: 600)
         let end = CMTime(seconds: max(min(trimEnd, duration), trimStart), preferredTimescale: 600)
         let range = CMTimeRange(start: start, end: end)
 
-        guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
-            throw MediaExportError.exportFailed
-        }
-        session.timeRange = range
+        // Primero el video tal cual. Si falla, se reintenta con una copia que
+        // solo lleva una pista de video y una de audio estéreo: los videos del
+        // iPhone traen audio espacial (APAC), HDR y pistas de metadatos con las
+        // que AVAssetExportSession a veces no puede. El último intento usa la
+        // calidad más baja.
+        let attempts: [(clean: Bool, presets: [String], fileType: AVFileType)] = [
+            (false, presets, .mp4),
+            (true, presets, .mp4),
+            (true, presets, .mov),
+            (true, [AVAssetExportPresetMediumQuality], .mp4),
+        ]
+        var cleanAsset: AVAsset?
+        var cleanAssetFailed = false
+        var lastError: (any Error)?
 
-        let outputURL = PendingUploadStorage.makeURL(for: "video-export.mp4")
-
-        do {
-            try await session.export(to: outputURL, as: .mp4)
-        } catch {
-            // Algunos códecs no admiten contenedor MP4: reintentar como .mov.
-            let movURL = PendingUploadStorage.makeURL(for: "video-export.mov")
-            guard let retrySession = AVAssetExportSession(asset: asset, presetName: preset) else {
-                throw MediaExportError.exportFailed
+        for attempt in attempts {
+            try Task.checkCancellation()
+            let source: AVAsset
+            if attempt.clean {
+                if cleanAssetFailed { continue }
+                if let cleanAsset {
+                    source = cleanAsset
+                } else {
+                    do {
+                        let made = try await makeCleanComposition(from: asset)
+                        cleanAsset = made
+                        source = made
+                    } catch {
+                        logger.error("Video: no se pudo armar la composición limpia: \(String(describing: error), privacy: .public)")
+                        cleanAssetFailed = true
+                        lastError = lastError ?? error
+                        continue
+                    }
+                }
+            } else {
+                source = asset
             }
-            retrySession.timeRange = range
+
+            guard let session = await fittingSession(
+                for: source,
+                presets: attempt.presets,
+                range: range,
+                fileType: attempt.fileType,
+                limit: limit
+            ) else {
+                continue
+            }
+
+            let ext = attempt.fileType == .mov ? "mov" : "mp4"
+            let outputURL = PendingUploadStorage.makeURL(for: "video-export.\(ext)")
             do {
-                try await retrySession.export(to: movURL, as: .mov)
+                try await session.export(to: outputURL, as: attempt.fileType)
                 return ExportedMedia(
-                    fileURL: movURL,
-                    fileName: "video-\(Int(Date().timeIntervalSince1970)).mov",
-                    mimeType: "video/quicktime"
+                    fileURL: outputURL,
+                    fileName: "video-\(Int(Date().timeIntervalSince1970)).\(ext)",
+                    mimeType: ext == "mov" ? "video/quicktime" : "video/mp4"
                 )
             } catch {
-                throw MediaExportError.exportFailed
+                try? FileManager.default.removeItem(at: outputURL)
+                if error is CancellationError { throw error }
+                logger.error("Video: falló exportar (limpio: \(attempt.clean), preset: \(session.presetName, privacy: .public), tipo: \(ext, privacy: .public)): \(diagnosticCode(error), privacy: .public)")
+                lastError = error
+                let nsError = error as NSError
+                if nsError.domain == AVFoundationErrorDomain,
+                   nsError.code == AVError.Code.operationInterrupted.rawValue {
+                    // La app pasó a segundo plano: reintentar ahí fallaría igual.
+                    throw MediaExportError.interrupted
+                }
             }
         }
 
-        return ExportedMedia(
-            fileURL: outputURL,
-            fileName: "video-\(Int(Date().timeIntervalSince1970)).mp4",
-            mimeType: "video/mp4"
-        )
+        // Último recurso: sin recorte y dentro del límite, mandar el original
+        // tal cual antes que no mandar nada.
+        if !isTrimmed, fileSize > 0, fileSize <= limit {
+            logger.notice("Video: se envía el original sin recomprimir porque falló la exportación")
+            let copy = try PendingUploadStorage.importFile(at: url, fileName: originalFileName)
+            return ExportedMedia(fileURL: copy, fileName: originalFileName, mimeType: originalMimeType)
+        }
+
+        throw MediaExportError.exportFailed(code: lastError.map(diagnosticCode))
+    }
+
+    private static let logger = Logger(subsystem: "authcode.ZiaChat", category: "MediaExport")
+
+    /// Sesión con el preset más alto de `presets` cuyo tamaño estimado cabe
+    /// en el límite (con 10 % de margen). Si ninguno cabe, la del más bajo;
+    /// el envío avisa después que el archivo pesa demasiado.
+    private static func fittingSession(
+        for source: AVAsset,
+        presets: [String],
+        range: CMTimeRange,
+        fileType: AVFileType,
+        limit: Int
+    ) async -> AVAssetExportSession? {
+        var lowest: AVAssetExportSession?
+        for preset in presets {
+            guard await AVAssetExportSession.compatibility(
+                ofExportPreset: preset,
+                with: source,
+                outputFileType: fileType
+            ), let session = AVAssetExportSession(asset: source, presetName: preset) else {
+                continue
+            }
+            session.timeRange = range
+            lowest = session
+            // Sin estimación no hay cómo comparar: se usa este preset.
+            guard let estimate = try? await session.estimatedOutputFileLengthInBytes else {
+                return session
+            }
+            if estimate <= Int64(limit) * 9 / 10 {
+                return session
+            }
+        }
+        return lowest
+    }
+
+    /// Subtipo de audio espacial del iPhone ('apac').
+    private static let spatialAudioSubtype: FourCharCode = 0x6170_6163
+
+    /// Copia del video con una sola pista de video (con su orientación) y, si
+    /// hay, una de audio, prefiriendo la estéreo sobre la espacial. Deja fuera
+    /// pistas de metadatos, profundidad, timecode, etc.
+    private static func makeCleanComposition(from asset: AVURLAsset) async throws -> AVAsset {
+        let composition = AVMutableComposition()
+
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        var chosenVideo: AVAssetTrack?
+        for track in videoTracks {
+            if try await track.load(.isEnabled) {
+                chosenVideo = track
+                break
+            }
+        }
+        guard let video = chosenVideo ?? videoTracks.first else {
+            throw MediaExportError.invalidItem
+        }
+        let (videoRange, transform) = try await video.load(.timeRange, .preferredTransform)
+        guard let videoTrack = composition.addMutableTrack(
+            withMediaType: .video,
+            preferredTrackID: kCMPersistentTrackID_Invalid
+        ) else {
+            throw MediaExportError.exportFailed(code: nil)
+        }
+        try videoTrack.insertTimeRange(videoRange, of: video, at: videoRange.start)
+        videoTrack.preferredTransform = transform
+
+        var audioCandidates: [(track: AVAssetTrack, enabled: Bool, spatial: Bool)] = []
+        for track in try await asset.loadTracks(withMediaType: .audio) {
+            let (enabled, formats) = try await track.load(.isEnabled, .formatDescriptions)
+            let spatial = formats.contains { CMFormatDescriptionGetMediaSubType($0) == spatialAudioSubtype }
+            audioCandidates.append((track, enabled, spatial))
+        }
+        let audio = audioCandidates.first { $0.enabled && !$0.spatial }?.track
+            ?? audioCandidates.first { !$0.spatial }?.track
+            ?? audioCandidates.first?.track
+        if let audio,
+           let audioTrack = composition.addMutableTrack(
+               withMediaType: .audio,
+               preferredTrackID: kCMPersistentTrackID_Invalid
+           ) {
+            let audioRange = try await audio.load(.timeRange)
+            try audioTrack.insertTimeRange(audioRange, of: audio, at: audioRange.start)
+        }
+
+        return composition
+    }
+
+    /// "AVFoundation -11800 / NSOSStatus -12780": dominio y código del error y
+    /// de su causa, para identificar por qué falló un video concreto.
+    private static func diagnosticCode(_ error: any Error) -> String {
+        func describe(_ error: NSError) -> String {
+            let domain = error.domain.replacingOccurrences(of: "ErrorDomain", with: "")
+            return "\(domain) \(error.code)"
+        }
+        let nsError = error as NSError
+        var parts = [describe(nsError)]
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
+            parts.append(describe(underlying))
+        }
+        return parts.joined(separator: " / ")
     }
 }
 
