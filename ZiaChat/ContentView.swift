@@ -3064,6 +3064,7 @@ private struct VoiceScreenShareDock: View {
             .accessibilityLabel("Abrir pantalla compartida")
             .fullScreenCover(isPresented: $showFullScreen) {
                 VoiceScreenShareFullScreenView(voiceStore: voiceStore)
+                    .restoresWindowSafeArea()
             }
         }
     }
@@ -5114,6 +5115,9 @@ private struct ComposerView: View {
                     ) != nil
                 }
             )
+            // En un hilo el composer vive en una hoja y el cover llega sin
+            // safe area: X/recortar/HD quedaban bajo la barra de estado.
+            .restoresWindowSafeArea()
         }
         .fileImporter(
             isPresented: $showFileImporter,
@@ -5126,7 +5130,22 @@ private struct ComposerView: View {
 
     private func openDemoPanelIfRequested() {
         #if DEBUG
-        guard ZiaDemoMode.isEnabled, let name = ZiaDemoMode.composerPanel,
+        guard ZiaDemoMode.isEnabled else { return }
+        if ZiaDemoMode.opensMediaEditor {
+            // Imagen alta (como una captura de pantalla) para ver la barra
+            // superior y la del comentario contra los bordes reales.
+            let size = CGSize(width: 1179, height: 2556)
+            let image = UIGraphicsImageRenderer(size: size).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                UIColor.systemOrange.setFill()
+                context.fill(CGRect(x: 0, y: size.height * 0.45, width: size.width, height: size.height * 0.25))
+            }
+            mediaEditorItems = [MediaEditorItem(image: image, fileName: "demo.jpg", mimeType: "image/jpeg")]
+            showMediaEditor = true
+            return
+        }
+        guard let name = ZiaDemoMode.composerPanel,
               let panel = ComposerPanel(demoName: name) else { return }
         activePanel = panel
         #endif
@@ -6714,6 +6733,7 @@ private struct AttachmentStrip: View {
         }
         .fullScreenCover(item: $previewAttachment) { attachment in
             AttachmentViewerView(attachment: attachment)
+                .restoresWindowSafeArea()
         }
     }
 }

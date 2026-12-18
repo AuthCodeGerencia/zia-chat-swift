@@ -55,4 +55,14 @@ enum ZiaDemoMode {
         return nil
         #endif
     }()
+
+    /// `-zia-demo-media-editor` abre el editor de medios (recortar/dibujar/HD)
+    /// con una imagen de muestra al entrar al canal.
+    nonisolated static let opensMediaEditor: Bool = {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-zia-demo-media-editor")
+        #else
+        return false
+        #endif
+    }()
 }
