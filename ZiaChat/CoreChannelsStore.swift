@@ -35,6 +35,8 @@ final class CoreChannelsStore {
     var isSending = false
     var isCreatingChannel = false
     var isLoggingIn = false
+    /// La clave fue correcta y falta el código de Google Authenticator.
+    var needsMfaCode = false
     var isLoadingMessages: [String: Bool] = [:]
     var isLoadingOlderMessages: [String: Bool] = [:]
     var hasOlderMessages: [String: Bool] = [:]
@@ -489,16 +491,47 @@ final class CoreChannelsStore {
             save(configuration: loginConfiguration)
 
             let service = try CoreAuthService(configuration: loginConfiguration)
-            let result = try await service.login(email: email, password: password)
-            save(configuration: result.configuration)
-            if let client = try? ConvexCoreClient(configuration: result.configuration) {
-                try? await client.storeCurrentUser(profile: result.profile)
+            switch try await service.login(email: email, password: password) {
+            case .needsMfaCode:
+                needsMfaCode = true
+            case .signedIn(let result):
+                await completeLogin(result)
             }
-            await refresh()
         } catch {
             lastError = error.localizedDescription
         }
         isLoggingIn = false
+    }
+
+    func verifyMfaCode(_ code: String) async {
+        guard !Self.isDemo else { return }
+        isLoggingIn = true
+        lastError = nil
+        do {
+            let service = try CoreAuthService(configuration: configuration)
+            let result = try await service.verifyMfaCode(code)
+            needsMfaCode = false
+            await completeLogin(result)
+        } catch {
+            lastError = error.localizedDescription
+        }
+        isLoggingIn = false
+    }
+
+    func cancelMfaLogin() async {
+        if let service = try? CoreAuthService(configuration: configuration) {
+            await service.cancelPendingLogin()
+        }
+        needsMfaCode = false
+        lastError = nil
+    }
+
+    private func completeLogin(_ result: CoreLoginResult) async {
+        save(configuration: result.configuration)
+        if let client = try? ConvexCoreClient(configuration: result.configuration) {
+            try? await client.storeCurrentUser(profile: result.profile)
+        }
+        await refresh()
     }
 
     func signOut() {
@@ -589,12 +622,21 @@ final class CoreChannelsStore {
             DiagnosticsReporter.shared.breadcrumb("Falló renovar sesión: \(error.localizedDescription)")
             // Sesión muerta en Supabase: sin esto la app seguía mostrando la
             // caché vieja y fallando cada envío sin pedir login.
-            if case CoreAuthError.sessionExpired = error,
+            if Self.endsSession(error),
                configuration.userId == originalConfiguration.userId {
                 signOut()
                 lastError = error.localizedDescription
             }
             throw error
+        }
+    }
+
+    private static func endsSession(_ error: Error) -> Bool {
+        switch error {
+        case CoreAuthError.sessionExpired, CoreAuthError.mfaReauthRequired:
+            return true
+        default:
+            return false
         }
     }
 

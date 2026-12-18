@@ -289,11 +289,17 @@ private struct LoginView: View {
     @Binding var showingSettings: Bool
     @State private var email = ""
     @State private var password = ""
+    @State private var mfaCode = ""
     @FocusState private var focusedField: LoginField?
 
     private enum LoginField {
         case email
         case password
+        case code
+    }
+
+    private var canVerifyCode: Bool {
+        mfaCode.filter(\.isNumber).count == 6 && !store.isLoggingIn
     }
 
     private var canLogin: Bool {
@@ -321,66 +327,70 @@ private struct LoginView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 18) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("Bienvenido")
-                                    .font(ZenitFont.font(size: 24, weight: .bold))
-                                    .foregroundStyle(ZenitBrand.ink)
-                                Text("Ingresa con tu cuenta de Azank")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            loginField(title: "Correo electrónico", systemImage: "envelope.fill") {
-                                TextField("Correo electrónico", text: $email, prompt: Text(verbatim: "nombre@empresa.com"))
-                                    .textInputAutocapitalization(.never)
-                                    .keyboardType(.emailAddress)
-                                    .textContentType(.username)
-                                    .submitLabel(.next)
-                                    .focused($focusedField, equals: .email)
-                                    .onSubmit { focusedField = .password }
-                            }
-
-                            loginField(title: "Contraseña", systemImage: "lock.fill") {
-                                SecureField("Tu contraseña", text: $password)
-                                    .textContentType(.password)
-                                    .submitLabel(.go)
-                                    .focused($focusedField, equals: .password)
-                                    .onSubmit { signIn() }
-                            }
-
-                            Button(action: signIn) {
-                                HStack(spacing: 10) {
-                                    if store.isLoggingIn {
-                                        ProgressView()
-                                            .tint(ZenitBrand.accent)
-                                    }
-                                    Text(store.isLoggingIn ? "Ingresando..." : "Entrar a Zia")
-                                        .font(.headline)
-                                    if !store.isLoggingIn {
-                                        Image(systemName: "arrow.right")
-                                            .font(.subheadline.weight(.bold))
-                                    }
+                            if store.needsMfaCode {
+                                mfaStep
+                            } else {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text("Bienvenido")
+                                        .font(ZenitFont.font(size: 24, weight: .bold))
+                                        .foregroundStyle(ZenitBrand.ink)
+                                    Text("Ingresa con tu cuenta de Azank")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
                                 }
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 52)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(canLogin ? ZenitBrand.onOrange : ZenitBrand.accent)
-                            .background(canLogin ? ZenitBrand.orange : ZenitBrand.accentSoft)
-                            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                            .disabled(!canLogin)
 
-                            if let error = store.lastError {
-                                Label(error, systemImage: "exclamationmark.circle.fill")
-                                    .font(.footnote)
-                                    .foregroundStyle(Color.red.opacity(0.85))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
+                                loginField(title: "Correo electrónico", systemImage: "envelope.fill") {
+                                    TextField("Correo electrónico", text: $email, prompt: Text(verbatim: "nombre@empresa.com"))
+                                        .textInputAutocapitalization(.never)
+                                        .keyboardType(.emailAddress)
+                                        .textContentType(.username)
+                                        .submitLabel(.next)
+                                        .focused($focusedField, equals: .email)
+                                        .onSubmit { focusedField = .password }
+                                }
 
-                            Text("Usa las mismas credenciales con las que accedes a Azank.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .center)
+                                loginField(title: "Contraseña", systemImage: "lock.fill") {
+                                    SecureField("Tu contraseña", text: $password)
+                                        .textContentType(.password)
+                                        .submitLabel(.go)
+                                        .focused($focusedField, equals: .password)
+                                        .onSubmit { signIn() }
+                                }
+
+                                Button(action: signIn) {
+                                    HStack(spacing: 10) {
+                                        if store.isLoggingIn {
+                                            ProgressView()
+                                                .tint(ZenitBrand.accent)
+                                        }
+                                        Text(store.isLoggingIn ? "Ingresando..." : "Entrar a Zia")
+                                            .font(.headline)
+                                        if !store.isLoggingIn {
+                                            Image(systemName: "arrow.right")
+                                                .font(.subheadline.weight(.bold))
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 52)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(canLogin ? ZenitBrand.onOrange : ZenitBrand.accent)
+                                .background(canLogin ? ZenitBrand.orange : ZenitBrand.accentSoft)
+                                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                .disabled(!canLogin)
+
+                                if let error = store.lastError {
+                                    Label(error, systemImage: "exclamationmark.circle.fill")
+                                        .font(.footnote)
+                                        .foregroundStyle(Color.red.opacity(0.85))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+
+                                Text("Usa las mismas credenciales con las que accedes a Azank.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            }
                         }
                         .padding(24)
                         .background(ZenitBrand.surface)
@@ -407,6 +417,77 @@ private struct LoginView: View {
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
+        }
+    }
+
+    @ViewBuilder
+    private var mfaStep: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Verificación en dos pasos")
+                .font(ZenitFont.font(size: 24, weight: .bold))
+                .foregroundStyle(ZenitBrand.ink)
+            Text("Abre Google Authenticator y escribe el código de 6 dígitos de \(email.trimmingCharacters(in: .whitespacesAndNewlines)).")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+
+        loginField(title: "Código", systemImage: "lock.shield.fill") {
+            TextField("Código", text: $mfaCode, prompt: Text(verbatim: "123 456"))
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .font(.title3.monospacedDigit())
+                .focused($focusedField, equals: .code)
+                .onChange(of: mfaCode) { _, value in
+                    let digits = String(value.filter(\.isNumber).prefix(6))
+                    if digits != value { mfaCode = digits }
+                    if digits.count == 6 { verifyCode() }
+                }
+        }
+        .onAppear { focusedField = .code }
+
+        Button(action: verifyCode) {
+            HStack(spacing: 10) {
+                if store.isLoggingIn {
+                    ProgressView()
+                        .tint(ZenitBrand.accent)
+                }
+                Text(store.isLoggingIn ? "Verificando..." : "Verificar")
+                    .font(.headline)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(canVerifyCode ? ZenitBrand.onOrange : ZenitBrand.accent)
+        .background(canVerifyCode ? ZenitBrand.orange : ZenitBrand.accentSoft)
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .disabled(!canVerifyCode)
+
+        if let error = store.lastError {
+            Label(error, systemImage: "exclamationmark.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(Color.red.opacity(0.85))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        Button("Entrar con otra cuenta") {
+            mfaCode = ""
+            password = ""
+            Task { await store.cancelMfaLogin() }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .disabled(store.isLoggingIn)
+    }
+
+    private func verifyCode() {
+        guard canVerifyCode else { return }
+        focusedField = nil
+        let code = mfaCode
+        Task {
+            await store.verifyMfaCode(code)
+            if store.needsMfaCode { mfaCode = "" }
         }
     }
 
