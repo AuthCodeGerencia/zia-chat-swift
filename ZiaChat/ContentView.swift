@@ -396,6 +396,11 @@ private struct LoginView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .center)
+
+                            Link("Política de privacidad", destination: ZiaLegal.privacyPolicyURL)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(ZenitBrand.accent)
+                                .frame(maxWidth: .infinity, alignment: .center)
                         }
                         .padding(24)
                         .background(ZenitBrand.surface)
@@ -871,7 +876,7 @@ private struct ChannelListView: View {
     private func makeSnapshot() -> ChannelListSnapshot {
         let userId = store.configuration.userId
         let channelItems = store.channels.filter { !archived.contains($0.id) }.map(channelItem)
-        let directItems = store.directMessages.filter { !archived.contains($0.id) }.map(directItem)
+        let directItems = store.directMessages.filter { !archived.contains($0.id) && !store.isBlocked($0.peer.id) }.map(directItem)
         let chatItems = (channelItems + directItems)
             .sorted(by: ChannelListItem.activityOrder)
         let favoriteIds = store.favoriteChannelIds
@@ -1862,6 +1867,8 @@ private struct ChatDetailView: View {
     @State private var highlightedMessageId: String?
     @State private var pendingJumpId: String?
     @State private var selectedMessage: CoreMessage?
+    @State private var reportTarget: CoreMessage?
+    @State private var blockTarget: CoreMessage?
     @State private var toolsMessage: CoreMessage?
     @State private var showTools = false
     @AppStorage("zia.compact") private var compact = false
@@ -1878,7 +1885,7 @@ private struct ChatDetailView: View {
     @State private var scroll = ChatScrollState()
 
     var messages: [CoreMessage] {
-        store.messages[channel.conversationId ?? ""] ?? []
+        store.visible(store.messages[channel.conversationId ?? ""] ?? [])
     }
 
     private var threadSummaries: [CoreThreadSummary] {
@@ -1996,6 +2003,14 @@ private struct ChatDetailView: View {
                             Task { _ = await store.saveStickerFromAttachment(attachment) }
                         }
                     },
+                    onReport: {
+                        reportTarget = selectedMessage
+                        self.selectedMessage = nil
+                    },
+                    onBlock: {
+                        blockTarget = selectedMessage
+                        self.selectedMessage = nil
+                    },
                     onReact: { emoji in
                         self.selectedMessage = nil
                         Task { await store.react(to: selectedMessage, emoji: emoji) }
@@ -2019,6 +2034,7 @@ private struct ChatDetailView: View {
         .sheet(item: $messageToForward) { message in
             ForwardMessageView(store: store, message: message)
         }
+        .moderationActions(store: store, reportTarget: $reportTarget, blockTarget: $blockTarget)
         .sheet(item: $messageInfoTarget) { message in
             MessageReadsView(store: store, channel: channel, message: message)
         }
@@ -3962,6 +3978,8 @@ private struct MessageActionOverlay: View {
     let onTogglePin: () -> Void
     var onInfo: (() -> Void)? = nil
     var onSaveSticker: (() -> Void)? = nil
+    var onReport: (() -> Void)? = nil
+    var onBlock: (() -> Void)? = nil
     let onReact: (String) -> Void
     @State private var showAllReactions = false
 
@@ -4059,6 +4077,14 @@ private struct MessageActionOverlay: View {
                             if isMine, let onDelete {
                                 Divider().padding(.leading, 16)
                                 MessageActionRow(title: "Eliminar", systemImage: "trash", tint: .red, action: onDelete)
+                            }
+                            if !isMine, let onReport {
+                                Divider().padding(.leading, 16)
+                                MessageActionRow(title: "Reportar mensaje", systemImage: "exclamationmark.bubble", tint: .red, action: onReport)
+                            }
+                            if !isMine, let onBlock {
+                                Divider().padding(.leading, 16)
+                                MessageActionRow(title: "Bloquear a \(message.authorName)", systemImage: "hand.raised", tint: .red, action: onBlock)
                             }
                         }
                     }
@@ -4288,9 +4314,11 @@ private struct ThreadView: View {
     @State private var composerState = ComposerState()
     @FocusState private var isFocused: Bool
     @State private var scroll = ChatScrollState()
+    @State private var reportTarget: CoreMessage?
+    @State private var blockTarget: CoreMessage?
 
     private var replies: [CoreMessage] {
-        store.threadReplies[root.id] ?? []
+        store.visible(store.threadReplies[root.id] ?? [])
     }
 
     var body: some View {
@@ -4307,6 +4335,7 @@ private struct ThreadView: View {
                             currentUserName: currentUserName
                         )
                         .equatable()
+                        .contextMenu { moderationMenu(for: root) }
 
                         if store.isLoadingThread[root.id] == true {
                             ProgressView()
@@ -4328,6 +4357,7 @@ private struct ThreadView: View {
                                     onRetry: { Task { await store.retrySend(messageId: reply.id) } }
                                 )
                                 .equatable()
+                                .contextMenu { moderationMenu(for: reply) }
                             }
                         }
                     }
@@ -4362,6 +4392,7 @@ private struct ThreadView: View {
                 )
             }
             .composerDraftPersistence(store: store, key: root.id, state: composerState)
+            .moderationActions(store: store, reportTarget: $reportTarget, blockTarget: $blockTarget)
             .navigationTitle("Thread")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -4375,6 +4406,19 @@ private struct ThreadView: View {
             }
             .onChange(of: replies.last?.id) { _, _ in
                 markThreadRead()
+            }
+        }
+    }
+
+    /// Reportar o bloquear: solo en mensajes ajenos ya confirmados.
+    @ViewBuilder
+    private func moderationMenu(for message: CoreMessage) -> some View {
+        if message.userId != store.configuration.userId, message.localState == nil {
+            Button(role: .destructive) { reportTarget = message } label: {
+                Label("Reportar mensaje", systemImage: "exclamationmark.bubble")
+            }
+            Button(role: .destructive) { blockTarget = message } label: {
+                Label("Bloquear a \(message.authorName)", systemImage: "hand.raised")
             }
         }
     }
@@ -6469,6 +6513,17 @@ private struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Privacidad y seguridad") {
+                    NavigationLink {
+                        BlockedUsersView(store: store)
+                    } label: {
+                        Label("Personas bloqueadas", systemImage: "hand.raised")
+                    }
+                    Link(destination: ZiaLegal.privacyPolicyURL) {
+                        Label("Política de privacidad", systemImage: "lock.shield")
+                    }
+                }
+
                 Section("Backend") {
                     TextField("Project URL", text: $config.supabaseURL)
                         .textInputAutocapitalization(.never)

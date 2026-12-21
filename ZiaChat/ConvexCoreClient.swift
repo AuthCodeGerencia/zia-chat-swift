@@ -461,6 +461,27 @@ actor ConvexCoreClient {
         return row.coreMessage
     }
 
+    // MARK: - Moderación (reportar y bloquear; ver `convex/moderation.ts`)
+
+    func reportMessage(_ messageId: String, reason: CoreReportReason, details: String?) async throws {
+        let _: String = try await mutation(
+            "moderation:reportMessage",
+            ["messageId": messageId, "reason": reason.rawValue, "details": details as Any]
+        )
+    }
+
+    func blockUser(_ supabaseUserId: String) async throws {
+        let _: String = try await mutation("moderation:blockUser", ["supabaseUserId": supabaseUserId])
+    }
+
+    func unblockUser(_ supabaseUserId: String) async throws {
+        let _: Int = try await mutation("moderation:unblockUser", ["supabaseUserId": supabaseUserId])
+    }
+
+    func listBlockedUsers() async throws -> [String] {
+        try await query("moderation:listBlocked", [:])
+    }
+
     func forwardMessage(_ source: CoreMessage, to channel: CoreChannel) async throws -> CoreMessage {
         guard let conversationId = channel.conversationId else { throw ConvexCoreError.emptyResponse }
         let attachments = (source.attachments ?? []).compactMap { attachment -> [String: Any]? in

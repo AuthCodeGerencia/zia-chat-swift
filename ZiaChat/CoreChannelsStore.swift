@@ -28,6 +28,10 @@ final class CoreChannelsStore {
     var mutedChannelIds: Set<CoreChannel.ID> = Set(
         UserDefaults.standard.stringArray(forKey: CoreChannelsStore.mutedChannelsDefaultsKey) ?? []
     )
+    /// Personas que bloqueó la sesión (ids de Supabase); ver `blockUser`.
+    var blockedUserIds: Set<String> = Set(
+        UserDefaults.standard.stringArray(forKey: CoreChannelsStore.blockedUsersDefaultsKey) ?? []
+    )
     var channelMembers: [String: [CoreUserLite]] = [:]
     var selectedChannelId: CoreChannel.ID?
     var favoriteChannelIds: Set<CoreChannel.ID> = []
@@ -564,6 +568,7 @@ final class CoreChannelsStore {
     func signOut() {
         ZiaMailbox.shared.clearSession()
         internalCompanies = []
+        setBlockedUserIds([])
         DiagnosticsReporter.shared.breadcrumb("Cierre de sesión")
         refreshTask?.cancel()
         refreshTask = nil
@@ -722,6 +727,88 @@ final class CoreChannelsStore {
         UserDefaults.standard.set(Array(mutedChannelIds), forKey: Self.mutedChannelsDefaultsKey)
     }
 
+    // MARK: - Moderación
+
+    static let blockedUsersDefaultsKey = "zia.blockedUserIds"
+
+    func isBlocked(_ userId: String) -> Bool {
+        blockedUserIds.contains(userId)
+    }
+
+    /// Mensajes sin los de personas bloqueadas (chat, hilos y búsqueda).
+    func visible(_ list: [CoreMessage]) -> [CoreMessage] {
+        blockedUserIds.isEmpty ? list : list.filter { !blockedUserIds.contains($0.userId) }
+    }
+
+    private func setBlockedUserIds(_ ids: Set<String>) {
+        blockedUserIds = ids
+        UserDefaults.standard.set(Array(ids), forKey: Self.blockedUsersDefaultsKey)
+    }
+
+    func loadBlockedUsers(using client: ConvexCoreClient) async {
+        // Sin la función en el backend se queda la lista local.
+        guard let ids = try? await client.listBlockedUsers() else { return }
+        setBlockedUserIds(Set(ids))
+    }
+
+    @discardableResult
+    func reportMessage(_ message: CoreMessage, reason: CoreReportReason, details: String? = nil) async -> Bool {
+        guard configuration.isUsable else { return false }
+        lastError = nil
+        if Self.isDemo { return true }
+        do {
+            let activeConfiguration = try await ensureFreshSession()
+            let client = try ConvexCoreClient(configuration: activeConfiguration)
+            try await client.reportMessage(message.id, reason: reason, details: details)
+            DiagnosticsReporter.shared.breadcrumb("Mensaje reportado")
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Bloquea a la persona: se ocultan sus mensajes y su DM en este dispositivo
+    /// y queda guardado en el servidor para el resto de sesiones.
+    @discardableResult
+    func blockUser(_ userId: String) async -> Bool {
+        guard configuration.isUsable, userId != configuration.userId else { return false }
+        lastError = nil
+        let previous = blockedUserIds
+        setBlockedUserIds(previous.union([userId]))
+        if Self.isDemo { return true }
+        do {
+            let activeConfiguration = try await ensureFreshSession()
+            let client = try ConvexCoreClient(configuration: activeConfiguration)
+            try await client.blockUser(userId)
+            DiagnosticsReporter.shared.breadcrumb("Persona bloqueada")
+            return true
+        } catch {
+            setBlockedUserIds(previous)
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    func unblockUser(_ userId: String) async -> Bool {
+        guard configuration.isUsable else { return false }
+        lastError = nil
+        let previous = blockedUserIds
+        setBlockedUserIds(previous.subtracting([userId]))
+        if Self.isDemo { return true }
+        do {
+            let activeConfiguration = try await ensureFreshSession()
+            let client = try ConvexCoreClient(configuration: activeConfiguration)
+            try await client.unblockUser(userId)
+            return true
+        } catch {
+            setBlockedUserIds(previous)
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
     /// Marca todo el canal como leído sin abrirlo en Convex.
     func markChannelAsRead(_ channel: CoreChannel) async {
         guard configuration.isUsable, let conversationId = channel.conversationId else { return }
@@ -810,6 +897,7 @@ final class CoreChannelsStore {
                 async let channelsLoad = client.listChannels()
                 async let directMessagesLoad = try? fetchDirectMessages(using: client)
                 async let usersLoad = try? client.listMentionableUsers()
+                async let blockedLoad: Void = loadBlockedUsers(using: client)
                 let loadedChannels = try await channelsLoad
                 guard sceneIsActive, !Task.isCancelled else { return }
                 applyChannels(loadedChannels)
@@ -823,6 +911,7 @@ final class CoreChannelsStore {
                     guard sceneIsActive, !Task.isCancelled else { return }
                     mentionableUsers = users
                 }
+                await blockedLoad
                 lastRefreshAt = Date()
             } catch {
                 if sceneIsActive {

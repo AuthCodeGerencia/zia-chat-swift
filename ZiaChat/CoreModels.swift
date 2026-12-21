@@ -960,6 +960,25 @@ enum LocalSendState: Hashable {
     case failed
 }
 
+/// Motivo de un reporte de mensaje (`moderation:reportMessage`).
+enum CoreReportReason: String, CaseIterable, Identifiable {
+    case spam
+    case harassment
+    case inappropriate
+    case other
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .spam: return "Spam"
+        case .harassment: return "Acoso o intimidación"
+        case .inappropriate: return "Contenido inapropiado"
+        case .other: return "Otro motivo"
+        }
+    }
+}
+
 struct CoreMessagePin: Identifiable, Codable, Hashable {
     var id: String
     var empresaId: Int
