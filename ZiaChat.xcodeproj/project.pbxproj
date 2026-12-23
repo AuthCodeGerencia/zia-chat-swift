@@ -472,7 +472,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ZiaChat/ZiaChat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -517,7 +517,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ZiaChat/ZiaChat.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -559,7 +559,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ZiaShareExtension/ZiaShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ZiaShareExtension/Info.plist;
@@ -592,7 +592,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = ZiaTasks/ZiaTasks.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ZiaTasks/Info.plist;
@@ -623,7 +623,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = ZiaShareExtension/ZiaShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ZiaShareExtension/Info.plist;
@@ -656,7 +656,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = ZiaTasks/ZiaTasks.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = 87DK3Z664S;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ZiaTasks/Info.plist;
@@ -737,7 +737,7 @@
 			repositoryURL = "https://github.com/livekit/client-sdk-swift.git";
 			requirement = {
 				kind = exactVersion;
-				version = 2.14.1;
+				version = 2.21.0;
 			};
 		};
 		F4C0A0022FF9B10000000002 /* XCRemoteSwiftPackageReference "convex-swift" */ = {
